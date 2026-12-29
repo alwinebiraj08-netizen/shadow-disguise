@@ -1,8 +1,8 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 6: Enemy Patrol & Detection System
-   Pure HTML5 Canvas 2D stealth game where patrolling guards scan waypoints,
-   detect players ONLY when visible and inside their raycasted detection
-   range, and completely overlook players hidden inside dark shadow zones.
+   Shadow Disguise — Phase 7: Guard Vision System
+   Pure HTML5 Canvas 2D stealth game with dual-tier color-coded raycasted
+   enemy vision cones (caution sweep vs inner danger core vs crimson alert),
+   continuous rotating vision sweeps, and lock-on sightline tracking.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -617,11 +617,15 @@
         waitTimer: 0,
         alertState: "patrol",      // "patrol" | "suspicious" | "alert"
         seesPlayer: false,
+        inDangerCore: false,
         sweepingHiddenPlayer: false,
         lastSeen: null,
         investigateTimer: 0,
         suspicion: 0,
         stridePhase: idx * 2.1,
+        sweepPhase: idx * 1.9,
+        outerCone: [],
+        innerCone: [],
       };
     });
   }
@@ -836,6 +840,7 @@
       this.precomputeLighting();
       this.player = createPlayer(this.level.spawn);
       this.guards = createGuards(this.level.guards);
+      this.updateGuardCones();
       this.updateSpotlights();
       this.updatePlayerLighting(0, true);
       this.dustMotes = createDustMotes(28);
@@ -907,11 +912,36 @@
       this.precomputeLighting();
       this.player = createPlayer(this.level.spawn);
       this.guards = createGuards(this.level.guards);
+      this.updateGuardCones();
       this.updateSpotlights();
       this.updatePlayerLighting(0, true);
       this.ripples = [];
       this.alertLevel = 0;
       this.elapsedTime = 0;
+    }
+
+    updateGuardCones() {
+      for (let i = 0; i < this.guards.length; i++) {
+        const g = this.guards[i];
+        g.outerCone = computeConePolygon(
+          g.x,
+          g.y,
+          g.angle,
+          g.visionAngle,
+          g.visionRange,
+          38,
+          this.solids
+        );
+        g.innerCone = computeConePolygon(
+          g.x,
+          g.y,
+          g.angle,
+          g.visionAngle * 0.62,
+          g.visionRange * 0.62,
+          24,
+          this.solids
+        );
+      }
     }
 
     precomputeLighting() {
@@ -1287,35 +1317,43 @@
         if (p.inLight) effectiveRange *= 1.18;
         if (p.disguised && !p.inLight) effectiveRange *= 0.65;
 
-        const withinCone =
-          Math.abs(angleDiff(g.angle, angleToPlayer)) <= g.visionAngle * 0.5;
+        const dangerRange = effectiveRange * 0.62;
+        const dangerHalfFov = g.visionAngle * 0.31;
+        const angDelta = Math.abs(angleDiff(g.angle, angleToPlayer));
+        const withinCone = angDelta <= g.visionAngle * 0.5;
         const withinRange = playerDist <= effectiveRange;
         const hasLOS =
           withinCone &&
           withinRange &&
           hasLineOfSight(g.x, g.y, p.x, p.y, this.solids);
 
-        // Strictly enforce Phase 6 rule:
+        // Strictly enforce Phase 6/7 rule:
         // Hidden players completely inside dark shadow zones MUST NOT be detected.
         const playerVisible = !p.hidden;
         g.seesPlayer = playerVisible && hasLOS;
+        g.inDangerCore =
+          g.seesPlayer && playerDist <= dangerRange && angDelta <= dangerHalfFov;
         g.sweepingHiddenPlayer = p.hidden && hasLOS;
+
+        g.sweepPhase += dt;
 
         if (g.seesPlayer) {
           g.lastSeen = { x: p.x, y: p.y };
           g.investigateTimer = 1.65;
-          g.suspicion = Math.min(1, g.suspicion + dt * (p.inLight ? 3.0 : 2.1));
-          g.angle = lerpAngle(g.angle, angleToPlayer, 3.6 * dt);
-          g.alertState = g.suspicion >= 0.92 ? "alert" : "suspicious";
+          const rangeBoost = g.inDangerCore ? 1.45 : 0.85;
+          const lightBoost = p.inLight ? 1.3 : 1;
+          g.suspicion = Math.min(1, g.suspicion + dt * 2.0 * rangeBoost * lightBoost);
+          g.angle = lerpAngle(g.angle, angleToPlayer, 4.4 * dt);
+          g.alertState = g.suspicion >= 0.85 ? "alert" : "suspicious";
         } else {
           g.suspicion = Math.max(0, g.suspicion - dt * 1.15);
 
           if (g.investigateTimer > 0 && g.lastSeen) {
-            // Brief suspicious pause scanning toward player's last known spot
+            // Brief suspicious pause sweeping across player's last known spot
             g.investigateTimer -= dt;
             const lastAng = Math.atan2(g.lastSeen.y - g.y, g.lastSeen.x - g.x);
-            const scanOffset = Math.sin(this.globalTime * 3.4 + i) * 0.42;
-            g.angle = lerpAngle(g.angle, lastAng + scanOffset, 2.8 * dt);
+            const scanOffset = Math.sin(this.globalTime * 3.6 + i) * 0.52;
+            g.angle = lerpAngle(g.angle, lastAng + scanOffset, 3.2 * dt);
             g.alertState = "suspicious";
             if (g.investigateTimer <= 0) {
               g.lastSeen = null;
@@ -1324,11 +1362,11 @@
           } else {
             g.alertState = "patrol";
 
-            // Normal smooth waypoint patrol with subtle corner head-scans
+            // Smooth waypoint patrol with continuous rotating vision sweep
             if (g.waitTimer > 0) {
               g.waitTimer -= dt;
-              const scan = Math.sin((g.waitTime - g.waitTimer) * 3.2) * 0.34;
-              g.angle = lerpAngle(g.angle, g.lookBaseAngle + scan, 3.0 * dt);
+              const scan = Math.sin((g.waitTime - g.waitTimer) * 3.4) * 0.76; // ±43° corner scan
+              g.angle = lerpAngle(g.angle, g.lookBaseAngle + scan, 3.4 * dt);
             } else {
               const target = g.waypoints[g.waypointIndex];
               const dx = target.x - g.x;
@@ -1343,7 +1381,8 @@
               } else {
                 const targetAngle = Math.atan2(dy, dx);
                 g.lookBaseAngle = targetAngle;
-                g.angle = lerpAngle(g.angle, targetAngle, 5.2 * dt);
+                const walkSweep = Math.sin(g.sweepPhase * 1.85) * 0.23; // ±13° patrol glance
+                g.angle = lerpAngle(g.angle, targetAngle + walkSweep, 4.6 * dt);
                 g.x += (dx / dist) * g.speed * dt;
                 g.y += (dy / dist) * g.speed * dt;
                 g.stridePhase += dt * 6.8;
@@ -1351,29 +1390,49 @@
             }
           }
         }
+
+        // Cache raycasted outer caution cone & inner danger cone for crisp layered rendering
+        g.outerCone = computeConePolygon(
+          g.x,
+          g.y,
+          g.angle,
+          g.visionAngle,
+          g.visionRange,
+          38,
+          this.solids
+        );
+        g.innerCone = computeConePolygon(
+          g.x,
+          g.y,
+          g.angle,
+          g.visionAngle * 0.62,
+          g.visionRange * 0.62,
+          24,
+          this.solids
+        );
       }
     }
 
     updateDetection(dt) {
       const p = this.player;
       const anySeeing = this.guards.some((g) => g.seesPlayer);
+      const anyDangerCore = this.guards.some((g) => g.inDangerCore);
 
       if (anySeeing) {
         let rate = DETECTION_CONFIG.FILL_RATE_EXPOSED;
         if (p.disguised) {
           rate = p.lightLevel === 1
             ? DETECTION_CONFIG.FILL_RATE_DISGUISED * 1.8
-            : p.lightLevel === 0
-            ? DETECTION_CONFIG.FILL_RATE_DISGUISED * 0.6
-            : DETECTION_CONFIG.FILL_RATE_DISGUISED;
-        } else if (p.lightLevel === 0) {
-          rate = DETECTION_CONFIG.FILL_RATE_SHADOW;
+            : DETECTION_CONFIG.FILL_RATE_DISGUISED * 0.6;
         } else if (p.lightLevel === 1) {
           rate = DETECTION_CONFIG.FILL_RATE_LIT;
         }
 
+        if (anyDangerCore) rate *= 1.32;
+        else rate *= 0.85;
+
         if (p.moving && !p.sneaking && !p.disguised) {
-          rate *= 1.25;
+          rate *= 1.2;
         }
 
         this.alertLevel = Math.min(100, this.alertLevel + rate * dt);
@@ -1508,8 +1567,9 @@
       this.renderLightmap();
       ctx.drawImage(this.lightmapCanvas, 0, 0);
 
-      // 11. Subtle glowing zone borders & lamp fixtures above darkness pass
+      // 11. Subtle glowing zone borders, lamp fixtures & crisp vision cone outlines above darkness
       this.drawShadowZoneMarkers(ctx);
+      this.drawVisionConeOverlays(ctx);
       this.drawLightFixtures(ctx);
 
       // 12. Characters (read cleanly in both deep shadow and bright light)
@@ -1596,15 +1656,18 @@
       // 3. Guard flashlight cones punch right through darkness
       for (let i = 0; i < this.guards.length; i++) {
         const g = this.guards[i];
-        const cone = computeConePolygon(
-          g.x,
-          g.y,
-          g.angle,
-          g.visionAngle,
-          g.visionRange,
-          28,
-          this.solids
-        );
+        const cone =
+          g.outerCone && g.outerCone.length >= 3
+            ? g.outerCone
+            : computeConePolygon(
+                g.x,
+                g.y,
+                g.angle,
+                g.visionAngle,
+                g.visionRange,
+                28,
+                this.solids
+              );
         lctx.save();
         tracePolygon(lctx, cone);
         lctx.clip();
@@ -1962,53 +2025,144 @@
     }
 
     drawGuardVisionCones(ctx) {
-      const rayCount = 38;
-
       for (let i = 0; i < this.guards.length; i++) {
         const g = this.guards[i];
-        const halfFov = g.visionAngle * 0.5;
-        const startAngle = g.angle - halfFov;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(g.x, g.y);
-
-        for (let r = 0; r <= rayCount; r++) {
-          const t = r / rayCount;
-          const angle = startAngle + t * g.visionAngle;
-          const dist = castRay(g.x, g.y, angle, g.visionRange, this.solids);
-          ctx.lineTo(g.x + Math.cos(angle) * dist, g.y + Math.sin(angle) * dist);
-        }
-        ctx.closePath();
+        const outer =
+          g.outerCone && g.outerCone.length >= 3
+            ? g.outerCone
+            : computeConePolygon(
+                g.x,
+                g.y,
+                g.angle,
+                g.visionAngle,
+                g.visionRange,
+                38,
+                this.solids
+              );
+        const inner =
+          g.innerCone && g.innerCone.length >= 3
+            ? g.innerCone
+            : computeConePolygon(
+                g.x,
+                g.y,
+                g.angle,
+                g.visionAngle * 0.62,
+                g.visionRange * 0.62,
+                24,
+                this.solids
+              );
 
         const isAlert = g.alertState === "alert" || this.alertLevel >= 80;
         const isSuspicious = g.seesPlayer || g.alertState === "suspicious";
-        const grad = ctx.createRadialGradient(g.x, g.y, 8, g.x, g.y, g.visionRange);
+
+        // Outer peripheral caution zone
+        ctx.save();
+        tracePolygon(ctx, outer);
+        const outerGrad = ctx.createRadialGradient(g.x, g.y, 8, g.x, g.y, g.visionRange);
         if (isAlert) {
-          grad.addColorStop(0, "rgba(239, 68, 68, 0.44)");
-          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.2)");
-          grad.addColorStop(1, "rgba(239, 68, 68, 0)");
+          outerGrad.addColorStop(0, "rgba(239, 68, 68, 0.42)");
+          outerGrad.addColorStop(0.65, "rgba(239, 68, 68, 0.18)");
+          outerGrad.addColorStop(1, "rgba(239, 68, 68, 0.04)");
         } else if (isSuspicious) {
-          grad.addColorStop(0, "rgba(249, 115, 22, 0.36)");
-          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.16)");
-          grad.addColorStop(1, "rgba(249, 115, 22, 0)");
+          outerGrad.addColorStop(0, "rgba(249, 115, 22, 0.34)");
+          outerGrad.addColorStop(0.65, "rgba(245, 158, 11, 0.14)");
+          outerGrad.addColorStop(1, "rgba(245, 158, 11, 0.03)");
         } else {
-          grad.addColorStop(0, "rgba(253, 224, 71, 0.26)");
-          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.1)");
-          grad.addColorStop(1, "rgba(245, 158, 11, 0)");
+          outerGrad.addColorStop(0, "rgba(251, 191, 36, 0.24)");
+          outerGrad.addColorStop(0.65, "rgba(245, 158, 11, 0.11)");
+          outerGrad.addColorStop(1, "rgba(16, 185, 129, 0.025)");
+        }
+        ctx.fillStyle = outerGrad;
+        ctx.fill();
+        ctx.restore();
+
+        // Inner high-danger core wedge
+        ctx.save();
+        tracePolygon(ctx, inner);
+        const innerGrad = ctx.createRadialGradient(g.x, g.y, 6, g.x, g.y, g.visionRange * 0.62);
+        if (isAlert) {
+          innerGrad.addColorStop(0, "rgba(220, 38, 38, 0.56)");
+          innerGrad.addColorStop(1, "rgba(239, 68, 68, 0.12)");
+        } else if (isSuspicious) {
+          innerGrad.addColorStop(0, "rgba(239, 68, 68, 0.4)");
+          innerGrad.addColorStop(1, "rgba(249, 115, 22, 0.08)");
+        } else {
+          innerGrad.addColorStop(0, "rgba(249, 115, 22, 0.28)");
+          innerGrad.addColorStop(1, "rgba(245, 158, 11, 0.05)");
+        }
+        ctx.fillStyle = innerGrad;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Crisp rim lines, safe/danger zone separators, and lock-on sightline above darkness pass
+    drawVisionConeOverlays(ctx) {
+      const p = this.player;
+
+      for (let i = 0; i < this.guards.length; i++) {
+        const g = this.guards[i];
+        if (!g.outerCone || g.outerCone.length < 3) continue;
+
+        const isAlert = g.alertState === "alert" || this.alertLevel >= 80;
+        const isSuspicious = g.seesPlayer || g.alertState === "suspicious";
+
+        // Outer boundary rim
+        ctx.save();
+        tracePolygon(ctx, g.outerCone);
+        ctx.strokeStyle = isAlert
+          ? "rgba(248, 113, 113, 0.62)"
+          : isSuspicious
+          ? "rgba(251, 146, 60, 0.48)"
+          : g.sweepingHiddenPlayer
+          ? "rgba(129, 140, 248, 0.35)"
+          : "rgba(251, 191, 36, 0.22)";
+        ctx.lineWidth = isAlert ? 1.5 : 1;
+        ctx.stroke();
+
+        // Inner danger core dashed outline
+        if (g.innerCone && g.innerCone.length >= 3) {
+          tracePolygon(ctx, g.innerCone);
+          ctx.strokeStyle = isAlert
+            ? "rgba(239, 68, 68, 0.55)"
+            : isSuspicious
+            ? "rgba(239, 68, 68, 0.38)"
+            : "rgba(249, 115, 22, 0.2)";
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
         }
 
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        // Crisp subtle flashlight edge outline marking detection range
+        // Faint centerline direction indicator showing exact facing rotation
+        const midDist = castRay(g.x, g.y, g.angle, g.visionRange * 0.85, this.solids);
         ctx.strokeStyle = isAlert
-          ? "rgba(248, 113, 113, 0.28)"
+          ? "rgba(248, 113, 113, 0.4)"
           : isSuspicious
-          ? "rgba(251, 146, 60, 0.24)"
-          : "rgba(251, 191, 36, 0.12)";
+          ? "rgba(251, 146, 60, 0.3)"
+          : "rgba(253, 224, 71, 0.14)";
         ctx.lineWidth = 1;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath();
+        ctx.moveTo(g.x, g.y);
+        ctx.lineTo(g.x + Math.cos(g.angle) * midDist, g.y + Math.sin(g.angle) * midDist);
         ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Active lock-on sightline laser ray when spotting a visible player
+        if (g.seesPlayer && this.state === GAME_STATE.PLAYING) {
+          ctx.strokeStyle = isAlert
+            ? "rgba(239, 68, 68, 0.85)"
+            : "rgba(251, 146, 60, 0.72)";
+          ctx.lineWidth = isAlert ? 2 : 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(g.x, g.y);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
         ctx.restore();
       }
     }

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 16: Level 3 Dynamic Shifting Environment
+   Shadow Disguise — Phase 17: Dynamic Shadow Geometry
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -1242,12 +1242,15 @@
     }
 
     updateSpotlights() {
-      // Update any moving rail-mounted lamps and recompute their shadow polygons
+      // Update any moving rail-mounted lamps or recompute cast-shadow polygons
+      // whenever stage geometry (shifting walls / moving platforms) moves.
       for (let i = 0; i < this.level.lamps.length; i++) {
         const l = this.level.lamps[i];
         if (l.moveSpeed) {
           l.x = l.baseX + Math.sin(this.globalTime * l.moveSpeed + l.phase) * (l.moveX || 0);
           l.y = l.baseY + Math.sin(this.globalTime * l.moveSpeed + l.phase) * (l.moveY || 0);
+        }
+        if (l.moveSpeed || this.geometryMoved) {
           l.polygon = computeLightPolygon(l.x, l.y, l.radius, this.solids);
         }
       }
@@ -1304,11 +1307,12 @@
       const wasHidden = p.hidden;
 
       // Strict full-body containment check: EVERY pixel of player radius
-      // must lie inside a single shadow zone to qualify for shadow hiding.
+      // must lie inside a single active shadow zone to qualify for hiding.
       let fullyInside = false;
       let overlappingAny = false;
       for (let i = 0; i < this.level.shadowZones.length; i++) {
         const z = this.level.shadowZones[i];
+        if (z.active === false) continue;
         if (circleCompletelyInsideRect(p.x, p.y, p.radius, z)) {
           fullyInside = true;
           overlappingAny = true;
@@ -1509,11 +1513,14 @@
 
     updateDynamicLevel() {
       const t = this.globalTime;
+      let geometryMoved = false;
+
       for (let i = 0; i < this.level.walls.length; i++) {
         const w = this.level.walls[i];
         if (w.moveSpeed) {
           w.x = w.baseX + Math.sin(t * w.moveSpeed + (w.phase || 0)) * (w.moveX || 0);
           w.y = w.baseY + Math.sin(t * w.moveSpeed + (w.phase || 0)) * (w.moveY || 0);
+          geometryMoved = true;
         }
       }
       for (let i = 0; i < this.level.obstacles.length; i++) {
@@ -1521,6 +1528,7 @@
         if (o.moveSpeed) {
           o.x = o.baseX + Math.sin(t * o.moveSpeed + (o.phase || 0)) * (o.moveX || 0);
           o.y = o.baseY + Math.sin(t * o.moveSpeed + (o.phase || 0)) * (o.moveY || 0);
+          geometryMoved = true;
         }
       }
       for (let i = 0; i < this.level.shadowZones.length; i++) {
@@ -1529,7 +1537,13 @@
           z.x = z.baseX + Math.sin(t * z.moveSpeed + (z.phase || 0)) * (z.moveX || 0);
           z.y = z.baseY + Math.sin(t * z.moveSpeed + (z.phase || 0)) * (z.moveY || 0);
         }
+        // Deactivate any shadow zone temporarily eclipsed by moving solid geometry
+        z.active = !this.solids.some(
+          (s) => z.x < s.x + s.w && z.x + z.w > s.x && z.y < s.y + s.h && z.y + z.h > s.y
+        );
       }
+
+      this.geometryMoved = geometryMoved;
     }
 
     triggerShake(strength, duration) {

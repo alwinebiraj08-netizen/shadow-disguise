@@ -1,8 +1,8 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 2: Game Screen Design & Atmospheric Stealth World
-   Pure HTML5 Canvas 2D stealth game with procedural concrete flooring,
-   2.5D architectural walls, cover obstacles, layered shadow zones,
-   moonlight shafts, ambient dust motes, and polished top-down characters.
+   Shadow Disguise — Phase 3: Player Character & Smooth Movement
+   Pure HTML5 Canvas 2D stealth game with velocity-smoothed WASD/Arrow
+   movement, sub-stepped sliding collision vs walls and obstacles, procedural
+   concrete flooring, layered shadow zones, and atmospheric lighting.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -29,9 +29,13 @@
 
   const PLAYER_CONFIG = {
     RADIUS: 14,
-    SPEED_NORMAL: 185,
-    SPEED_SNEAK: 100,
-    SPEED_DISGUISED: 120,
+    SPEED_NORMAL: 190,
+    SPEED_SNEAK: 102,
+    SPEED_DISGUISED: 124,
+    ACCEL: 1450,
+    DECEL: 1750,
+    COLLISION_SUBSTEPS: 2,
+    COLLISION_PASSES: 3,
     DISGUISE_DRAIN_PER_SEC: 26,
     DISGUISE_RECHARGE_PER_SEC: 22,
     DISGUISE_RECHARGE_SHADOW_BONUS: 18,
@@ -212,34 +216,67 @@
     return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   }
 
+  // Multi-pass circle-vs-AABB resolution with velocity projection so the
+  // player slides cleanly along walls and obstacles without snagging corners.
   function resolveCircleRectCollisions(entity, rects) {
-    for (let i = 0; i < rects.length; i++) {
-      const w = rects[i];
-      const closestX = clamp(entity.x, w.x, w.x + w.w);
-      const closestY = clamp(entity.y, w.y, w.y + w.h);
-      const dx = entity.x - closestX;
-      const dy = entity.y - closestY;
-      const distSq = dx * dx + dy * dy;
+    let collided = false;
+    const r = entity.radius;
+    const rSq = r * r;
 
-      if (distSq < entity.radius * entity.radius) {
-        const dist = Math.sqrt(distSq);
-        if (dist > 0.0001) {
-          const overlap = entity.radius - dist;
-          entity.x += (dx / dist) * overlap;
-          entity.y += (dy / dist) * overlap;
-        } else {
-          const leftPen = entity.x - w.x;
-          const rightPen = w.x + w.w - entity.x;
-          const topPen = entity.y - w.y;
-          const bottomPen = w.y + w.h - entity.y;
-          const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
-          if (minPen === leftPen) entity.x = w.x - entity.radius;
-          else if (minPen === rightPen) entity.x = w.x + w.w + entity.radius;
-          else if (minPen === topPen) entity.y = w.y - entity.radius;
-          else entity.y = w.y + w.h + entity.radius;
+    for (let pass = 0; pass < PLAYER_CONFIG.COLLISION_PASSES; pass++) {
+      let hitThisPass = false;
+
+      for (let i = 0; i < rects.length; i++) {
+        const w = rects[i];
+        const closestX = clamp(entity.x, w.x, w.x + w.w);
+        const closestY = clamp(entity.y, w.y, w.y + w.h);
+        const dx = entity.x - closestX;
+        const dy = entity.y - closestY;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < rSq) {
+          collided = true;
+          hitThisPass = true;
+          let nx = 0;
+          let ny = 0;
+          let overlap = 0;
+
+          if (distSq > 0.0001) {
+            const dist = Math.sqrt(distSq);
+            nx = dx / dist;
+            ny = dy / dist;
+            overlap = r - dist;
+          } else {
+            const leftPen = entity.x - w.x;
+            const rightPen = w.x + w.w - entity.x;
+            const topPen = entity.y - w.y;
+            const bottomPen = w.y + w.h - entity.y;
+            const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+            if (minPen === leftPen) { nx = -1; overlap = leftPen + r; }
+            else if (minPen === rightPen) { nx = 1; overlap = rightPen + r; }
+            else if (minPen === topPen) { ny = -1; overlap = topPen + r; }
+            else { ny = 1; overlap = bottomPen + r; }
+          }
+
+          entity.x += nx * overlap;
+          entity.y += ny * overlap;
+
+          // Remove only the velocity component pointing into the surface
+          // so the player glides smoothly along the tangent edge.
+          if (typeof entity.vx === "number" && typeof entity.vy === "number") {
+            const intoNormal = entity.vx * nx + entity.vy * ny;
+            if (intoNormal < 0) {
+              entity.vx -= intoNormal * nx;
+              entity.vy -= intoNormal * ny;
+            }
+          }
         }
       }
+
+      if (!hitThisPass) break;
     }
+
+    return collided;
   }
 
   function normalizeAngle(angle) {
@@ -313,10 +350,27 @@
       window.addEventListener("keydown", (e) => this.handleKeyDown(e));
       window.addEventListener("keyup", (e) => this.handleKeyUp(e));
       window.addEventListener("blur", () => this.keys.clear());
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) this.keys.clear();
+      });
+    }
+
+    normalizeKey(event) {
+      if (event.code) return event.code;
+      const key = (event.key || "").toLowerCase();
+      if (key === "w") return "KeyW";
+      if (key === "a") return "KeyA";
+      if (key === "s") return "KeyS";
+      if (key === "d") return "KeyD";
+      if (key === "arrowup") return "ArrowUp";
+      if (key === "arrowdown") return "ArrowDown";
+      if (key === "arrowleft") return "ArrowLeft";
+      if (key === "arrowright") return "ArrowRight";
+      return key;
     }
 
     handleKeyDown(event) {
-      const code = event.code;
+      const code = this.normalizeKey(event);
       const isGameKey = [
         "ArrowUp",
         "ArrowDown",
@@ -346,17 +400,17 @@
     }
 
     handleKeyUp(event) {
-      this.keys.delete(event.code);
+      this.keys.delete(this.normalizeKey(event));
     }
 
     getMoveVector() {
-      let x = 0;
-      let y = 0;
+      const left = this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0;
+      const right = this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0;
+      const up = this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0;
+      const down = this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0;
 
-      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) y -= 1;
-      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) y += 1;
-      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) x -= 1;
-      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) x += 1;
+      let x = right - left;
+      let y = down - up;
 
       if (x !== 0 && y !== 0) {
         const inv = 1 / Math.SQRT2;
@@ -379,6 +433,9 @@
     return {
       x: spawn.x,
       y: spawn.y,
+      vx: 0,
+      vy: 0,
+      speed: 0,
       radius: PLAYER_CONFIG.RADIUS,
       angle: -Math.PI / 4,
       sneaking: false,
@@ -386,7 +443,9 @@
       disguised: false,
       disguiseEnergy: 100,
       moving: false,
+      colliding: false,
       stridePhase: 0,
+      idlePhase: 0,
       pulse: 0,
       stepTimer: 0,
     };
@@ -778,22 +837,81 @@
     updatePlayer(dt) {
       const p = this.player;
       const move = this.input.getMoveVector();
+      const hasInput = move.x !== 0 || move.y !== 0;
       p.sneaking = this.input.isSneaking();
-      p.moving = move.x !== 0 || move.y !== 0;
 
-      let speed = PLAYER_CONFIG.SPEED_NORMAL;
-      if (p.disguised) speed = PLAYER_CONFIG.SPEED_DISGUISED;
-      else if (p.sneaking) speed = PLAYER_CONFIG.SPEED_SNEAK;
+      // Target velocity based on movement stance
+      let maxSpeed = PLAYER_CONFIG.SPEED_NORMAL;
+      if (p.disguised) maxSpeed = PLAYER_CONFIG.SPEED_DISGUISED;
+      else if (p.sneaking) maxSpeed = PLAYER_CONFIG.SPEED_SNEAK;
+
+      const targetVx = move.x * maxSpeed;
+      const targetVy = move.y * maxSpeed;
+
+      // Smooth acceleration / deceleration without sluggish drift
+      const rate = hasInput ? PLAYER_CONFIG.ACCEL : PLAYER_CONFIG.DECEL;
+      const maxDelta = rate * dt;
+      const dvx = targetVx - p.vx;
+      const dvy = targetVy - p.vy;
+      const dvLen = Math.hypot(dvx, dvy);
+
+      if (dvLen <= maxDelta || dvLen < 0.001) {
+        p.vx = targetVx;
+        p.vy = targetVy;
+      } else {
+        p.vx += (dvx / dvLen) * maxDelta;
+        p.vy += (dvy / dvLen) * maxDelta;
+      }
+
+      // Snap tiny residual velocity cleanly to zero
+      if (!hasInput && Math.hypot(p.vx, p.vy) < 2) {
+        p.vx = 0;
+        p.vy = 0;
+      }
+
+      // Sub-stepped movement & multi-pass sliding collision vs walls + obstacles
+      const substeps = PLAYER_CONFIG.COLLISION_SUBSTEPS;
+      const subDt = dt / substeps;
+      let collided = false;
+
+      for (let s = 0; s < substeps; s++) {
+        p.x += p.vx * subDt;
+        p.y += p.vy * subDt;
+
+        if (resolveCircleRectCollisions(p, this.solids)) {
+          collided = true;
+        }
+
+        // Clamp against interior arena perimeter
+        const minX = p.radius + WORLD.BORDER;
+        const maxX = WORLD.WIDTH - p.radius - WORLD.BORDER;
+        const minY = p.radius + WORLD.BORDER;
+        const maxY = WORLD.HEIGHT - p.radius - WORLD.BORDER;
+        if (p.x < minX) { p.x = minX; if (p.vx < 0) p.vx = 0; collided = true; }
+        if (p.x > maxX) { p.x = maxX; if (p.vx > 0) p.vx = 0; collided = true; }
+        if (p.y < minY) { p.y = minY; if (p.vy < 0) p.vy = 0; collided = true; }
+        if (p.y > maxY) { p.y = maxY; if (p.vy > 0) p.vy = 0; collided = true; }
+      }
+
+      p.colliding = collided;
+      p.speed = Math.hypot(p.vx, p.vy);
+      p.moving = p.speed > 6;
+
+      // Smooth facing angle toward active input (or velocity when coasting)
+      if (hasInput) {
+        const targetAngle = Math.atan2(move.y, move.x);
+        p.angle = lerpAngle(p.angle, targetAngle, 15 * dt);
+      } else if (p.moving) {
+        const targetAngle = Math.atan2(p.vy, p.vx);
+        p.angle = lerpAngle(p.angle, targetAngle, 10 * dt);
+      }
 
       if (p.moving) {
-        p.x += move.x * speed * dt;
-        p.y += move.y * speed * dt;
-        const targetAngle = Math.atan2(move.y, move.x);
-        p.angle = lerpAngle(p.angle, targetAngle, 14 * dt);
-        p.stridePhase += dt * (p.sneaking ? 6.5 : 11.5);
+        const speedRatio = clamp(p.speed / PLAYER_CONFIG.SPEED_NORMAL, 0.25, 1);
+        p.stridePhase += dt * (p.sneaking ? 7 : 12.5) * (0.55 + speedRatio * 0.55);
 
         // Emit subtle footstep ripple rings when walking upright
-        if (!p.sneaking && !p.disguised) {
+        if (!p.sneaking && !p.disguised && p.speed > 70) {
           p.stepTimer += dt;
           if (p.stepTimer >= 0.34) {
             p.stepTimer = 0;
@@ -807,13 +925,9 @@
           }
         }
       } else {
-        p.stepTimer = 0.2;
+        p.stepTimer = 0.22;
+        p.idlePhase += dt * 2.4;
       }
-
-      resolveCircleRectCollisions(p, this.solids);
-
-      p.x = clamp(p.x, p.radius + WORLD.BORDER, WORLD.WIDTH - p.radius - WORLD.BORDER);
-      p.y = clamp(p.y, p.radius + WORLD.BORDER, WORLD.HEIGHT - p.radius - WORLD.BORDER);
 
       p.inShadow = this.level.shadowZones.some((zone) => pointInRect(p.x, p.y, zone));
 
@@ -1506,7 +1620,10 @@
 
     drawPlayer(ctx) {
       const p = this.player;
-      const sway = p.moving ? Math.sin(p.stridePhase) * 1.4 : 0;
+      const moveFactor = clamp(p.speed / PLAYER_CONFIG.SPEED_NORMAL, 0, 1);
+      const sway = p.moving ? Math.sin(p.stridePhase) * (1.2 + moveFactor * 1.4) : 0;
+      const stride = p.moving ? Math.sin(p.stridePhase) * (3.5 * moveFactor) : 0;
+      const breathe = p.moving ? 0 : Math.sin(p.idlePhase) * 0.35;
 
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -1540,21 +1657,31 @@
 
       ctx.rotate(p.angle);
 
-      // Slight trailing trench-coat hem
+      // Animated stepping boots peeking cleanly beneath the coat while moving
+      if (p.moving) {
+        ctx.fillStyle = "#0b111c";
+        ctx.beginPath();
+        ctx.ellipse(2 + stride, -7, 4.2, 2.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(2 - stride, 7, 4.2, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Slight trailing trench-coat hem reacting to actual velocity
+      const hemBack = 15 + moveFactor * 4.5;
       ctx.fillStyle = p.disguised ? "#1e293b" : "#0b1220";
       ctx.beginPath();
       ctx.moveTo(-4, -10);
-      ctx.quadraticCurveTo(-17, -6 + sway, -15, sway * 0.6);
-      ctx.quadraticCurveTo(-17, 6 + sway, -4, 10);
+      ctx.quadraticCurveTo(-hemBack - 2, -6 + sway, -hemBack, sway * 0.7);
+      ctx.quadraticCurveTo(-hemBack - 2, 6 + sway, -4, 10);
       ctx.closePath();
       ctx.fill();
 
-      // Layered shoulders / coat mantle
+      // Layered shoulders / coat mantle (subtle forward lean + idle breathing)
       ctx.fillStyle = p.disguised ? "#263248" : COLORS.playerCoat;
       ctx.strokeStyle = p.disguised ? "#67e8f9" : p.inShadow ? "#6366f1" : "#334155";
       ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.roundRect(-9, -13.5, 17, 27, 8);
+      ctx.roundRect(-9 + moveFactor * 0.8, -13.5 - breathe, 17, 27 + breathe * 2, 8);
       ctx.fill();
       ctx.stroke();
 
@@ -1565,7 +1692,7 @@
       // Hood / head silhouette with subtle moonlight rim
       ctx.fillStyle = p.disguised ? "#334155" : "#182235";
       ctx.beginPath();
-      ctx.arc(1.5, 0, 9, 0, Math.PI * 2);
+      ctx.arc(1.5 + moveFactor * 0.9, 0, 9, 0, Math.PI * 2);
       ctx.fill();
 
       // Rim edge highlight on hood
@@ -1574,7 +1701,7 @@
         : "rgba(148, 163, 184, 0.35)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(1.5, 0, 8.8, -Math.PI * 0.8, Math.PI * 0.8);
+      ctx.arc(1.5 + moveFactor * 0.9, 0, 8.8, -Math.PI * 0.8, Math.PI * 0.8);
       ctx.stroke();
 
       // Iconic dual tactical visor eyes
@@ -1586,8 +1713,8 @@
       ctx.fillStyle = eyeColor;
       ctx.shadowColor = eyeColor;
       ctx.shadowBlur = p.disguised ? 6 : 8;
-      ctx.fillRect(6.5, -4.3, 3.2, 2.7);
-      ctx.fillRect(6.5, 1.6, 3.2, 2.7);
+      ctx.fillRect(6.5 + moveFactor * 0.9, -4.3, 3.2, 2.7);
+      ctx.fillRect(6.5 + moveFactor * 0.9, 1.6, 3.2, 2.7);
       ctx.shadowBlur = 0;
 
       ctx.restore();

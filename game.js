@@ -1,8 +1,8 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 3: Player Character & Smooth Movement
-   Pure HTML5 Canvas 2D stealth game with velocity-smoothed WASD/Arrow
-   movement, sub-stepped sliding collision vs walls and obstacles, procedural
-   concrete flooring, layered shadow zones, and atmospheric lighting.
+   Shadow Disguise — Phase 4: Dynamic Lighting & Shadow System
+   Pure HTML5 Canvas 2D stealth game with an offscreen composited lightmap,
+   raycasted point-light & sweeping spotlight shadows, high-contrast shadow
+   zones vs illuminated zones, and light-reactive stealth AI.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -42,12 +42,20 @@
   };
 
   const DETECTION_CONFIG = {
-    FILL_RATE_EXPOSED: 95,
-    FILL_RATE_SHADOW: 28,
+    FILL_RATE_EXPOSED: 86,
+    FILL_RATE_LIT: 126,
+    FILL_RATE_SHADOW: 26,
     FILL_RATE_DISGUISED: 12,
     DECAY_RATE: 38,
     ALERT_THRESHOLD: 30,
     CAUGHT_THRESHOLD: 100,
+  };
+
+  const LIGHTING_CONFIG = {
+    AMBIENT_DARKNESS: "rgba(4, 7, 18, 0.58)",
+    SHADOW_EXTRA_DARKNESS: "rgba(2, 4, 12, 0.62)",
+    LAMP_RAY_SAMPLES: 72,
+    SPOTLIGHT_RAY_SAMPLES: 32,
   };
 
   const COLORS = {
@@ -135,13 +143,29 @@
         { x: 718, y: 274, w: 118, h: 94 },
         { x: 696, y: 432, w: 148, h: 118 },
       ],
-      // Warm security lamps / moonlight sconces for atmospheric contrast
+      // Static illuminated zones (overhead lamps casting raycasted shadows)
       lamps: [
-        { x: 152, y: 92, radius: 135, color: "rgba(251, 191, 36, 0.085)", flicker: 0.14, phase: 0.0 },
-        { x: 392, y: 248, radius: 120, color: "rgba(245, 158, 11, 0.07)", flicker: 0.12, phase: 1.7 },
-        { x: 596, y: 390, radius: 130, color: "rgba(251, 191, 36, 0.075)", flicker: 0.1, phase: 3.1 },
-        { x: 758, y: 110, radius: 125, color: "rgba(56, 189, 248, 0.08)", flicker: 0.06, phase: 2.3 },
-        { x: 874, y: 465, radius: 120, color: "rgba(245, 158, 11, 0.07)", flicker: 0.16, phase: 4.5 },
+        { x: 138, y: 86, radius: 150, tint: "251, 191, 36", intensity: 0.22, flicker: 0.12, phase: 0.0 },
+        { x: 352, y: 92, radius: 145, tint: "186, 230, 253", intensity: 0.19, flicker: 0.05, phase: 1.4 },
+        { x: 372, y: 326, radius: 138, tint: "251, 191, 36", intensity: 0.2, flicker: 0.1, phase: 2.2 },
+        { x: 604, y: 358, radius: 146, tint: "251, 191, 36", intensity: 0.21, flicker: 0.08, phase: 3.5 },
+        { x: 868, y: 468, radius: 132, tint: "245, 158, 11", intensity: 0.2, flicker: 0.14, phase: 4.8 },
+      ],
+      // Dynamic sweeping overhead security spotlights (raycasted each frame)
+      spotlights: [
+        {
+          x: 696,
+          y: 72,
+          baseAngle: Math.PI * 0.19,
+          sweepArc: Math.PI * 0.24,
+          sweepSpeed: 0.68,
+          range: 255,
+          fov: Math.PI / 5.2,
+          tint: "253, 230, 138",
+          phase: 0.4,
+          angle: Math.PI * 0.19,
+          polygon: [],
+        },
       ],
       // Diagonal moonlight shafts cast from high exterior skylights
       moonBeams: [
@@ -335,6 +359,72 @@
     return hitDist >= dist - 2;
   }
 
+  // Compute a crisp 360-degree raycasted light polygon around a point light
+  // using both uniform radial samples and exact nearby obstacle corners.
+  function computeLightPolygon(ox, oy, maxRadius, occluders) {
+    const angles = [];
+    const samples = LIGHTING_CONFIG.LAMP_RAY_SAMPLES;
+    for (let i = 0; i < samples; i++) {
+      angles.push(-Math.PI + (i / samples) * Math.PI * 2);
+    }
+
+    const padRadius = maxRadius + 8;
+    const padSq = padRadius * padRadius;
+    const eps = 0.0008;
+
+    for (let i = 0; i < occluders.length; i++) {
+      const r = occluders[i];
+      const corners = [
+        [r.x, r.y],
+        [r.x + r.w, r.y],
+        [r.x + r.w, r.y + r.h],
+        [r.x, r.y + r.h],
+      ];
+      for (let c = 0; c < 4; c++) {
+        const dx = corners[c][0] - ox;
+        const dy = corners[c][1] - oy;
+        if (dx * dx + dy * dy <= padSq) {
+          const a = Math.atan2(dy, dx);
+          angles.push(a - eps, a, a + eps);
+        }
+      }
+    }
+
+    angles.sort((a, b) => a - b);
+
+    const pts = [];
+    for (let i = 0; i < angles.length; i++) {
+      const a = angles[i];
+      const d = castRay(ox, oy, a, maxRadius, occluders);
+      pts.push({ x: ox + Math.cos(a) * d, y: oy + Math.sin(a) * d });
+    }
+    return pts;
+  }
+
+  // Compute a real-time raycasted cone polygon for directional spotlights / cones.
+  function computeConePolygon(ox, oy, centerAngle, fov, range, rayCount, occluders) {
+    const halfFov = fov * 0.5;
+    const startAngle = centerAngle - halfFov;
+    const pts = [{ x: ox, y: oy }];
+
+    for (let r = 0; r <= rayCount; r++) {
+      const angle = startAngle + (r / rayCount) * fov;
+      const dist = castRay(ox, oy, angle, range, occluders);
+      pts.push({ x: ox + Math.cos(angle) * dist, y: oy + Math.sin(angle) * dist });
+    }
+    return pts;
+  }
+
+  function tracePolygon(ctx, pts) {
+    if (pts.length < 3) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.closePath();
+  }
+
   // ------------------------------------------------------------------------
   // 4. Input Manager
   // ------------------------------------------------------------------------
@@ -440,6 +530,8 @@
       angle: -Math.PI / 4,
       sneaking: false,
       inShadow: true,
+      inLight: false,
+      lightLevel: 0,
       disguised: false,
       disguiseEnergy: 100,
       moving: false,
@@ -675,8 +767,18 @@
       this.level = createLevel();
       this.solids = this.level.walls.concat(this.level.obstacles);
       this.floorCache = buildFloorCanvas(this.level);
+
+      // Offscreen dynamic lightmap buffer
+      this.lightmapCanvas = document.createElement("canvas");
+      this.lightmapCanvas.width = WORLD.WIDTH;
+      this.lightmapCanvas.height = WORLD.HEIGHT;
+      this.lightmapCtx = this.lightmapCanvas.getContext("2d");
+
+      this.precomputeLighting();
       this.player = createPlayer(this.level.spawn);
       this.guards = createGuards(this.level.guards);
+      this.updateSpotlights();
+      this.updatePlayerLighting();
       this.dustMotes = createDustMotes(28);
       this.ripples = [];
       this.alertLevel = 0;
@@ -743,11 +845,88 @@
       this.level = createLevel();
       this.solids = this.level.walls.concat(this.level.obstacles);
       this.floorCache = buildFloorCanvas(this.level);
+      this.precomputeLighting();
       this.player = createPlayer(this.level.spawn);
       this.guards = createGuards(this.level.guards);
+      this.updateSpotlights();
+      this.updatePlayerLighting();
       this.ripples = [];
       this.alertLevel = 0;
       this.elapsedTime = 0;
+    }
+
+    precomputeLighting() {
+      for (let i = 0; i < this.level.lamps.length; i++) {
+        const lamp = this.level.lamps[i];
+        lamp.polygon = computeLightPolygon(lamp.x, lamp.y, lamp.radius, this.solids);
+      }
+    }
+
+    updateSpotlights() {
+      for (let i = 0; i < this.level.spotlights.length; i++) {
+        const s = this.level.spotlights[i];
+        s.angle =
+          s.baseAngle +
+          Math.sin(this.globalTime * s.sweepSpeed + s.phase) * s.sweepArc;
+        s.polygon = computeConePolygon(
+          s.x,
+          s.y,
+          s.angle,
+          s.fov,
+          s.range,
+          LIGHTING_CONFIG.SPOTLIGHT_RAY_SAMPLES,
+          this.solids
+        );
+      }
+    }
+
+    updatePlayerLighting() {
+      const p = this.player;
+      p.inShadow = this.level.shadowZones.some((zone) => pointInRect(p.x, p.y, zone));
+
+      // Check direct illumination from static overhead lamps (line-of-sight occluded)
+      let lampHit = false;
+      for (let i = 0; i < this.level.lamps.length; i++) {
+        const l = this.level.lamps[i];
+        const dist = Math.hypot(p.x - l.x, p.y - l.y);
+        if (dist <= l.radius * 0.84 && hasLineOfSight(l.x, l.y, p.x, p.y, this.solids)) {
+          lampHit = true;
+          break;
+        }
+      }
+
+      // Check dynamic sweeping security spotlights
+      let spotHit = false;
+      if (!lampHit) {
+        for (let i = 0; i < this.level.spotlights.length; i++) {
+          const s = this.level.spotlights[i];
+          const dx = p.x - s.x;
+          const dy = p.y - s.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= s.range * 0.94) {
+            const ang = Math.atan2(dy, dx);
+            if (
+              Math.abs(angleDiff(s.angle, ang)) <= s.fov * 0.5 &&
+              hasLineOfSight(s.x, s.y, p.x, p.y, this.solids)
+            ) {
+              spotHit = true;
+              break;
+            }
+          }
+        }
+      }
+
+      p.inLight = lampHit || spotHit;
+
+      // Resolve discrete light exposure tier: 0 = shadow, 0.5 = normal floor, 1 = illuminated
+      if (p.inShadow && !spotHit) {
+        p.lightLevel = 0;
+        p.inLight = false;
+      } else if (p.inLight) {
+        p.lightLevel = 1;
+      } else {
+        p.lightLevel = 0.5;
+      }
     }
 
     startMission() {
@@ -791,6 +970,7 @@
 
         this.globalTime += dt;
         this.updateAtmosphere(dt);
+        this.updateSpotlights();
 
         if (this.state === GAME_STATE.PLAYING) {
           this.update(dt);
@@ -929,11 +1109,13 @@
         p.idlePhase += dt * 2.4;
       }
 
-      p.inShadow = this.level.shadowZones.some((zone) => pointInRect(p.x, p.y, zone));
+      this.updatePlayerLighting();
 
       if (p.disguised) {
         const drainRate = p.inShadow
-          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 0.45
+          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 0.42
+          : p.inLight
+          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 1.25
           : PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC;
         p.disguiseEnergy = Math.max(0, p.disguiseEnergy - drainRate * dt);
         if (p.disguiseEnergy <= 0) {
@@ -942,7 +1124,7 @@
       } else {
         const recharge =
           PLAYER_CONFIG.DISGUISE_RECHARGE_PER_SEC +
-          (p.inShadow ? PLAYER_CONFIG.DISGUISE_RECHARGE_SHADOW_BONUS : 0);
+          (p.inShadow ? PLAYER_CONFIG.DISGUISE_RECHARGE_SHADOW_BONUS : p.inLight ? -8 : 0);
         p.disguiseEnergy = Math.min(100, p.disguiseEnergy + recharge * dt);
       }
 
@@ -980,7 +1162,8 @@
         const playerDist = Math.hypot(toPlayerX, toPlayerY);
 
         let effectiveRange = g.visionRange;
-        if (p.inShadow) effectiveRange *= 0.72;
+        if (p.lightLevel === 0) effectiveRange *= 0.68;
+        else if (p.lightLevel === 1) effectiveRange *= 1.18;
         if (p.disguised) effectiveRange *= 0.65;
 
         const angleToPlayer = Math.atan2(toPlayerY, toPlayerX);
@@ -1012,8 +1195,17 @@
 
       if (anySeeing) {
         let rate = DETECTION_CONFIG.FILL_RATE_EXPOSED;
-        if (p.disguised) rate = DETECTION_CONFIG.FILL_RATE_DISGUISED;
-        else if (p.inShadow) rate = DETECTION_CONFIG.FILL_RATE_SHADOW;
+        if (p.disguised) {
+          rate = p.lightLevel === 1
+            ? DETECTION_CONFIG.FILL_RATE_DISGUISED * 1.8
+            : p.lightLevel === 0
+            ? DETECTION_CONFIG.FILL_RATE_DISGUISED * 0.6
+            : DETECTION_CONFIG.FILL_RATE_DISGUISED;
+        } else if (p.lightLevel === 0) {
+          rate = DETECTION_CONFIG.FILL_RATE_SHADOW;
+        } else if (p.lightLevel === 1) {
+          rate = DETECTION_CONFIG.FILL_RATE_LIT;
+        }
 
         if (p.moving && !p.sneaking && !p.disguised) {
           rate *= 1.25;
@@ -1065,6 +1257,9 @@
       } else if (this.player.disguised) {
         badge.textContent = "Disguised";
         badge.classList.add("status-disguised");
+      } else if (this.player.inLight) {
+        badge.textContent = "In Light";
+        badge.classList.add("status-lit");
       } else if (this.player.inShadow) {
         badge.textContent = "In Shadow";
         badge.classList.add("status-hidden");
@@ -1114,7 +1309,7 @@
       // 1. Pre-rendered procedural concrete floor
       ctx.drawImage(this.floorCache, 0, 0);
 
-      // 2. Shadow cover zones
+      // 2. High-contrast shadow cover zones (under lightmap)
       this.drawShadowZones(ctx);
 
       // 3. Extraction helipad/hatch
@@ -1123,8 +1318,8 @@
       // 4. Footstep ripples
       this.drawRipples(ctx);
 
-      // 5. Ambient corridor lamps (soft warm light pools)
-      this.drawLampPools(ctx);
+      // 5. Raycasted illuminated zone floor tints (lamps & sweeping spotlight)
+      this.drawIlluminatedZones(ctx);
 
       // 6. Guard raycasted flashlight vision cones (occluded by walls & obstacles)
       this.drawGuardVisionCones(ctx);
@@ -1138,97 +1333,235 @@
       // 9. Structural 2.5D walls
       this.drawWalls(ctx);
 
-      // 10. Characters
+      // 10. Dynamic composited darkness & cast-shadow lightmap overlay
+      this.renderLightmap();
+      ctx.drawImage(this.lightmapCanvas, 0, 0);
+
+      // 11. Subtle glowing zone borders & lamp fixtures above darkness pass
+      this.drawShadowZoneMarkers(ctx);
+      this.drawLightFixtures(ctx);
+
+      // 12. Characters (read cleanly in both deep shadow and bright light)
       this.drawGuards(ctx);
       this.drawPlayer(ctx);
 
-      // 11. Diagonal moonlight beams & drifting dust motes
+      // 13. Diagonal moonlight beams & drifting dust motes
       this.drawMoonBeams(ctx);
       this.drawDustMotes(ctx);
 
-      // 12. Moody stealth vignette & alert edge pulse
+      // 14. Moody stealth vignette & alert edge pulse
       this.drawVignette(ctx);
     }
 
+    renderLightmap() {
+      const lctx = this.lightmapCtx;
+      lctx.clearRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+
+      // Base ambient night-blue darkness across normal floor
+      lctx.globalCompositeOperation = "source-over";
+      lctx.fillStyle = LIGHTING_CONFIG.AMBIENT_DARKNESS;
+      lctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+
+      // Deepen defined Shadow Zones so they stand out unmistakably from normal floor
+      for (let i = 0; i < this.level.shadowZones.length; i++) {
+        const z = this.level.shadowZones[i];
+        const grad = lctx.createRadialGradient(
+          z.x + z.w * 0.5,
+          z.y + z.h * 0.5,
+          Math.min(z.w, z.h) * 0.14,
+          z.x + z.w * 0.5,
+          z.y + z.h * 0.5,
+          Math.max(z.w, z.h) * 0.72
+        );
+        grad.addColorStop(0, LIGHTING_CONFIG.SHADOW_EXTRA_DARKNESS);
+        grad.addColorStop(1, "rgba(3, 6, 16, 0.28)");
+        lctx.fillStyle = grad;
+        lctx.beginPath();
+        lctx.roundRect(z.x, z.y, z.w, z.h, 8);
+        lctx.fill();
+      }
+
+      // Carve out illuminated areas using destination-out
+      lctx.globalCompositeOperation = "destination-out";
+
+      // 1. Static raycasted overhead lamps (walls & obstacles block light!)
+      for (let i = 0; i < this.level.lamps.length; i++) {
+        const l = this.level.lamps[i];
+        const flicker =
+          1 - l.flicker * 0.4 + Math.sin(this.globalTime * 4.2 + l.phase) * l.flicker * 0.4;
+        const r = l.radius * flicker;
+
+        lctx.save();
+        tracePolygon(lctx, l.polygon);
+        lctx.clip();
+        const grad = lctx.createRadialGradient(l.x, l.y, 8, l.x, l.y, r);
+        grad.addColorStop(0, "rgba(0, 0, 0, 0.98)");
+        grad.addColorStop(0.55, "rgba(0, 0, 0, 0.76)");
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        lctx.fillStyle = grad;
+        lctx.beginPath();
+        lctx.arc(l.x, l.y, r, 0, Math.PI * 2);
+        lctx.fill();
+        lctx.restore();
+      }
+
+      // 2. Dynamic sweeping overhead spotlights
+      for (let i = 0; i < this.level.spotlights.length; i++) {
+        const s = this.level.spotlights[i];
+        lctx.save();
+        tracePolygon(lctx, s.polygon);
+        lctx.clip();
+        const grad = lctx.createRadialGradient(s.x, s.y, 10, s.x, s.y, s.range);
+        grad.addColorStop(0, "rgba(0, 0, 0, 0.96)");
+        grad.addColorStop(0.7, "rgba(0, 0, 0, 0.72)");
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        lctx.fillStyle = grad;
+        lctx.beginPath();
+        lctx.arc(s.x, s.y, s.range, 0, Math.PI * 2);
+        lctx.fill();
+        lctx.restore();
+      }
+
+      // 3. Guard flashlight cones punch right through darkness
+      for (let i = 0; i < this.guards.length; i++) {
+        const g = this.guards[i];
+        const cone = computeConePolygon(
+          g.x,
+          g.y,
+          g.angle,
+          g.visionAngle,
+          g.visionRange,
+          28,
+          this.solids
+        );
+        lctx.save();
+        tracePolygon(lctx, cone);
+        lctx.clip();
+        const grad = lctx.createRadialGradient(g.x, g.y, 8, g.x, g.y, g.visionRange);
+        grad.addColorStop(0, "rgba(0, 0, 0, 0.95)");
+        grad.addColorStop(0.65, "rgba(0, 0, 0, 0.62)");
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        lctx.fillStyle = grad;
+        lctx.beginPath();
+        lctx.arc(g.x, g.y, g.visionRange, 0, Math.PI * 2);
+        lctx.fill();
+        lctx.restore();
+      }
+
+      // 4. Soft skylight wash over extraction hatch
+      const goal = this.level.extraction;
+      const gGrad = lctx.createRadialGradient(goal.x, goal.y, 8, goal.x, goal.y, 88);
+      gGrad.addColorStop(0, "rgba(0, 0, 0, 0.92)");
+      gGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      lctx.fillStyle = gGrad;
+      lctx.beginPath();
+      lctx.arc(goal.x, goal.y, 88, 0, Math.PI * 2);
+      lctx.fill();
+
+      // 5. Subtle personal halo around player so silhouette stays readable even in deep shadow
+      const p = this.player;
+      const haloR = p.inShadow ? 34 : 52;
+      const haloAlpha = p.inShadow ? 0.34 : 0.48;
+      const pGrad = lctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, haloR);
+      pGrad.addColorStop(0, `rgba(0, 0, 0, ${haloAlpha})`);
+      pGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      lctx.fillStyle = pGrad;
+      lctx.beginPath();
+      lctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+      lctx.fill();
+
+      lctx.globalCompositeOperation = "source-over";
+    }
+
     drawShadowZones(ctx) {
+      for (let i = 0; i < this.level.shadowZones.length; i++) {
+        const z = this.level.shadowZones[i];
+
+        // Soft feathered outer penumbra transitioning from normal floor
+        ctx.save();
+        ctx.fillStyle = "rgba(3, 6, 15, 0.42)";
+        ctx.beginPath();
+        ctx.roundRect(z.x - 6, z.y - 6, z.w + 12, z.h + 12, 13);
+        ctx.fill();
+
+        // Deep velvety obsidian-indigo shadow core
+        const grad = ctx.createRadialGradient(
+          z.x + z.w * 0.5,
+          z.y + z.h * 0.5,
+          Math.min(z.w, z.h) * 0.1,
+          z.x + z.w * 0.5,
+          z.y + z.h * 0.5,
+          Math.max(z.w, z.h) * 0.72
+        );
+        grad.addColorStop(0, "rgba(2, 4, 12, 0.92)");
+        grad.addColorStop(1, "rgba(6, 10, 24, 0.76)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(z.x, z.y, z.w, z.h, 8);
+        ctx.fill();
+
+        // Crisp diagonal stealth hatching inside shadow pool
+        ctx.clip();
+        ctx.strokeStyle = "rgba(99, 102, 241, 0.11)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let offset = -z.h; offset < z.w + z.h; offset += 12) {
+          ctx.moveTo(z.x + offset, z.y);
+          ctx.lineTo(z.x + offset - z.h * 0.5, z.y + z.h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    drawShadowZoneMarkers(ctx) {
       const p = this.player;
       for (let i = 0; i < this.level.shadowZones.length; i++) {
         const z = this.level.shadowZones[i];
         const playerInside =
           pointInRect(p.x, p.y, z) && this.state === GAME_STATE.PLAYING;
 
-        // Soft feathered outer penumbra
+        // Dashed perimeter border so shadow areas are unmistakable even in dark ambient pass
         ctx.save();
-        ctx.fillStyle = "rgba(3, 6, 15, 0.34)";
-        ctx.beginPath();
-        ctx.roundRect(z.x - 5, z.y - 5, z.w + 10, z.h + 10, 12);
-        ctx.fill();
-
-        // Deep shadow core
-        const grad = ctx.createRadialGradient(
-          z.x + z.w * 0.5,
-          z.y + z.h * 0.5,
-          Math.min(z.w, z.h) * 0.12,
-          z.x + z.w * 0.5,
-          z.y + z.h * 0.5,
-          Math.max(z.w, z.h) * 0.72
-        );
-        grad.addColorStop(0, "rgba(2, 4, 12, 0.86)");
-        grad.addColorStop(1, "rgba(7, 11, 24, 0.62)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.roundRect(z.x, z.y, z.w, z.h, 8);
-        ctx.fill();
-
-        // Subtle stealth hatching inside pool
-        ctx.clip();
         ctx.strokeStyle = playerInside
-          ? "rgba(129, 140, 248, 0.12)"
-          : "rgba(99, 102, 241, 0.06)";
+          ? "rgba(129, 140, 248, 0.52)"
+          : "rgba(99, 102, 241, 0.22)";
         ctx.lineWidth = 1;
+        ctx.setLineDash([5, 6]);
         ctx.beginPath();
-        for (let offset = -z.h; offset < z.w + z.h; offset += 14) {
-          ctx.moveTo(z.x + offset, z.y);
-          ctx.lineTo(z.x + offset - z.h * 0.5, z.y + z.h);
-        }
+        ctx.roundRect(z.x + 0.5, z.y + 0.5, z.w - 1, z.h - 1, 8);
         ctx.stroke();
-        ctx.restore();
+        ctx.setLineDash([]);
 
         // Tactical corner brackets
-        const cLen = 11;
+        const cLen = 12;
         ctx.strokeStyle = playerInside
           ? COLORS.shadowActiveBorder
-          : COLORS.shadowBorder;
-        ctx.lineWidth = playerInside ? 2 : 1.1;
+          : "rgba(129, 140, 248, 0.48)";
+        ctx.lineWidth = playerInside ? 2 : 1.25;
         ctx.beginPath();
-        // Top-left
         ctx.moveTo(z.x, z.y + cLen);
         ctx.lineTo(z.x, z.y);
         ctx.lineTo(z.x + cLen, z.y);
-        // Top-right
         ctx.moveTo(z.x + z.w - cLen, z.y);
         ctx.lineTo(z.x + z.w, z.y);
         ctx.lineTo(z.x + z.w, z.y + cLen);
-        // Bottom-right
         ctx.moveTo(z.x + z.w, z.y + z.h - cLen);
         ctx.lineTo(z.x + z.w, z.y + z.h);
         ctx.lineTo(z.x + z.w - cLen, z.y + z.h);
-        // Bottom-left
         ctx.moveTo(z.x + cLen, z.y + z.h);
         ctx.lineTo(z.x, z.y + z.h);
         ctx.lineTo(z.x, z.y + z.h - cLen);
         ctx.stroke();
 
-        // Faint dashed outline when concealed
-        if (playerInside) {
-          ctx.strokeStyle = "rgba(129, 140, 248, 0.25)";
-          ctx.lineWidth = 1;
-          ctx.setLineDash([4, 6]);
-          ctx.beginPath();
-          ctx.roundRect(z.x, z.y, z.w, z.h, 8);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
+        // Subtle shadow watermark label inside each dark pool
+        ctx.font = "700 8px 'Cascadia Code', Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = playerInside
+          ? "rgba(165, 180, 252, 0.6)"
+          : "rgba(129, 140, 248, 0.24)";
+        ctx.fillText("SHADOW", z.x + z.w * 0.5, z.y + z.h - 8);
+        ctx.restore();
       }
     }
 
@@ -1313,20 +1646,89 @@
       }
     }
 
-    drawLampPools(ctx) {
+    drawIlluminatedZones(ctx) {
+      // Static raycasted overhead lamps
       for (let i = 0; i < this.level.lamps.length; i++) {
         const l = this.level.lamps[i];
         const flicker =
-          1 - l.flicker * 0.5 + Math.sin(this.globalTime * 4.2 + l.phase) * l.flicker * 0.5;
+          1 - l.flicker * 0.4 + Math.sin(this.globalTime * 4.2 + l.phase) * l.flicker * 0.4;
         const r = l.radius * (0.96 + flicker * 0.04);
 
-        const grad = ctx.createRadialGradient(l.x, l.y, 4, l.x, l.y, r);
-        grad.addColorStop(0, l.color);
-        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.save();
+        tracePolygon(ctx, l.polygon);
+        ctx.clip();
+
+        const grad = ctx.createRadialGradient(l.x, l.y, 6, l.x, l.y, r);
+        grad.addColorStop(0, `rgba(${l.tint}, ${l.intensity * flicker})`);
+        grad.addColorStop(0.55, `rgba(${l.tint}, ${l.intensity * 0.42 * flicker})`);
+        grad.addColorStop(1, `rgba(${l.tint}, 0)`);
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(l.x, l.y, r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+      }
+
+      // Dynamic sweeping overhead security spotlights
+      for (let i = 0; i < this.level.spotlights.length; i++) {
+        const s = this.level.spotlights[i];
+        ctx.save();
+        tracePolygon(ctx, s.polygon);
+        ctx.clip();
+
+        const grad = ctx.createRadialGradient(s.x, s.y, 8, s.x, s.y, s.range);
+        grad.addColorStop(0, `rgba(${s.tint}, 0.34)`);
+        grad.addColorStop(0.55, `rgba(${s.tint}, 0.14)`);
+        grad.addColorStop(1, `rgba(${s.tint}, 0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.range, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp subtle cone edge line
+        ctx.strokeStyle = `rgba(${s.tint}, 0.2)`;
+        ctx.lineWidth = 1;
+        tracePolygon(ctx, s.polygon);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    drawLightFixtures(ctx) {
+      // Subtle overhead bulb housings marking static illuminated zone centers
+      for (let i = 0; i < this.level.lamps.length; i++) {
+        const l = this.level.lamps[i];
+        ctx.save();
+        ctx.strokeStyle = `rgba(${l.tint}, 0.35)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(l.x, l.y, 8, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(${l.tint}, 0.72)`;
+        ctx.beginPath();
+        ctx.arc(l.x, l.y, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Rotating security spotlight emitters
+      for (let i = 0; i < this.level.spotlights.length; i++) {
+        const s = this.level.spotlights[i];
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.angle);
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = "#64748b";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(${s.tint}, 0.95)`;
+        ctx.fillRect(5, -3, 5, 6);
+        ctx.restore();
       }
     }
 
@@ -1628,7 +2030,7 @@
       ctx.save();
       ctx.translate(p.x, p.y);
 
-      // Disguise holo-shimmer ring or soft shadow aura
+      // Disguise holo-shimmer ring, illuminated warning ring, or soft shadow aura
       if (p.disguised) {
         const ringR = p.radius + 7 + Math.sin(p.pulse) * 2;
         ctx.strokeStyle = "rgba(56, 189, 248, 0.62)";
@@ -1638,9 +2040,15 @@
         ctx.arc(0, 0, ringR, this.globalTime * 1.4, this.globalTime * 1.4 + Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
+      } else if (p.inLight) {
+        ctx.strokeStyle = "rgba(253, 224, 71, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius + 5.5, 0, Math.PI * 2);
+        ctx.stroke();
       } else if (p.inShadow) {
-        ctx.strokeStyle = "rgba(129, 140, 248, 0.48)";
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = "rgba(129, 140, 248, 0.58)";
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(0, 0, p.radius + 5, 0, Math.PI * 2);
         ctx.stroke();
@@ -1695,10 +2103,14 @@
       ctx.arc(1.5 + moveFactor * 0.9, 0, 9, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rim edge highlight on hood
+      // Rim edge highlight on hood reacts to ambient illumination
       ctx.strokeStyle = p.disguised
-        ? "rgba(103, 232, 249, 0.5)"
-        : "rgba(148, 163, 184, 0.35)";
+        ? "rgba(103, 232, 249, 0.55)"
+        : p.inLight
+        ? "rgba(253, 230, 138, 0.78)"
+        : p.inShadow
+        ? "rgba(129, 140, 248, 0.35)"
+        : "rgba(148, 163, 184, 0.38)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(1.5 + moveFactor * 0.9, 0, 8.8, -Math.PI * 0.8, Math.PI * 0.8);

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 14: Guard AI (Patrol, Detection, Alert & Chase)
+   Shadow Disguise — Phase 15: Detection Countdown & Shadow Escape
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -1020,6 +1020,8 @@
       this.intelCollected = 0;
       this.alertLevel = 0;
       this.peakAlert = 0;
+      this.detectionRate = 0;
+      this.detectionCountdown = null;
       this.elapsedTime = 0;
       this.lastBonusBreakdown = "";
       this.tutorialStep = 0;
@@ -1106,6 +1108,8 @@
       this.intelCollected = 0;
       this.alertLevel = 0;
       this.peakAlert = 0;
+      this.detectionRate = 0;
+      this.detectionCountdown = null;
       this.elapsedTime = 0;
       this.lastBonusBreakdown = "";
       this.tutorialStep = 0;
@@ -1853,8 +1857,12 @@
           rate *= 1.2;
         }
 
+        this.detectionRate = rate;
         this.alertLevel = Math.min(100, this.alertLevel + rate * dt);
+        this.detectionCountdown = Math.max(0, (100 - this.alertLevel) / rate);
       } else {
+        this.detectionRate = 0;
+        this.detectionCountdown = null;
         this.alertLevel = Math.max(
           0,
           this.alertLevel - DETECTION_CONFIG.DECAY_RATE * dt
@@ -1957,12 +1965,12 @@
         detText.textContent = "Spotted";
         detText.classList.add("detect-spotted");
         detBar.classList.add("lvl-spotted");
-      } else if (alertPct >= 60) {
-        detText.textContent = "Alert";
-        detText.classList.add("detect-alert");
-        detBar.classList.add("lvl-alert");
+      } else if (this.detectionCountdown !== null && this.state === GAME_STATE.PLAYING) {
+        detText.textContent = `${this.detectionCountdown.toFixed(1)}s`;
+        detText.classList.add(alertPct >= 60 ? "detect-alert" : "detect-caution");
+        detBar.classList.add(alertPct >= 60 ? "lvl-alert" : "lvl-caution");
       } else if (alertPct >= 10) {
-        detText.textContent = "Caution";
+        detText.textContent = this.player.hidden ? "Escaping" : "Caution";
         detText.classList.add("detect-caution");
         detBar.classList.add("lvl-caution");
       } else {

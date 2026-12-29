@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 17: Dynamic Shadow Geometry
+   Shadow Disguise — Phase 18: Level 4 Final Escape Mission (OMEGA-CORE)
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -28,7 +28,7 @@
     VICTORY: "victory",
   };
 
-  const TOTAL_LEVELS = 3;
+  const TOTAL_LEVELS = 4;
 
   const PLAYER_CONFIG = {
     RADIUS: 14,
@@ -101,6 +101,104 @@
   // 2. Level Layout (Walls, Obstacles, Shadow Zones, Lighting, Guards)
   // ------------------------------------------------------------------------
   function createLevel(levelNumber = 1) {
+    if (levelNumber === 4) {
+      return {
+        number: 4,
+        sector: "OMEGA-CORE",
+        timeLimit: 75,
+        spawn: { x: 80, y: 512 },
+        extraction: { x: 880, y: 88, radius: 24 },
+        intelNodes: [
+          { id: "I-1", x: 145, y: 120, collected: false, pulse: 0.2 },
+          { id: "I-2", x: 480, y: 300, collected: false, pulse: 1.9 },
+          { id: "I-3", x: 830, y: 490, collected: false, pulse: 3.7 },
+        ],
+        walls: [
+          { x: 0, y: 0, w: 960, h: 24 },
+          { x: 0, y: 576, w: 960, h: 24 },
+          { x: 0, y: 0, w: 24, h: 600 },
+          { x: 936, y: 0, w: 24, h: 600 },
+          // Shifting security walls
+          { x: 220, y: 120, w: 34, h: 165, baseX: 220, baseY: 120, moveX: 0, moveY: 95, moveSpeed: 0.9, phase: 0.0 },
+          { x: 430, y: 370, w: 150, h: 32, baseX: 430, baseY: 370, moveX: 95, moveY: 0, moveSpeed: 0.95, phase: 1.2 },
+          { x: 660, y: 130, w: 34, h: 170, baseX: 660, baseY: 130, moveX: 0, moveY: 105, moveSpeed: 0.85, phase: 2.5 },
+        ],
+        obstacles: [
+          // Shifting cover obstacles
+          { x: 130, y: 340, w: 46, h: 38, type: "crate", baseX: 130, baseY: 340, moveX: 60, moveY: 0, moveSpeed: 1.0, phase: 0.4 },
+          { x: 455, y: 160, w: 56, h: 30, type: "console", baseX: 455, baseY: 160, moveX: 0, moveY: 75, moveSpeed: 0.95, phase: 1.8 },
+          { x: 745, y: 350, w: 44, h: 44, type: "pillar", baseX: 745, baseY: 350, moveX: 55, moveY: 0, moveSpeed: 0.9, phase: 3.0 },
+        ],
+        shadowZones: [
+          // Narrow tactical shadow zones
+          { x: 44, y: 450, w: 74, h: 92 },
+          { x: 145, y: 205, w: 56, h: 72, baseX: 145, baseY: 205, moveX: 0, moveY: 65, moveSpeed: 0.75, phase: 0.5 },
+          { x: 330, y: 465, w: 76, h: 52, baseX: 330, baseY: 465, moveX: 70, moveY: 0, moveSpeed: 0.8, phase: 1.6 },
+          { x: 340, y: 65, w: 74, h: 52, baseX: 340, baseY: 65, moveX: 75, moveY: 0, moveSpeed: 0.78, phase: 2.8 },
+          { x: 555, y: 245, w: 56, h: 72, baseX: 555, baseY: 245, moveX: 0, moveY: 80, moveSpeed: 0.82, phase: 1.0 },
+          { x: 760, y: 205, w: 58, h: 70, baseX: 760, baseY: 205, moveX: 45, moveY: 0, moveSpeed: 0.85, phase: 3.4 },
+        ],
+        lamps: [
+          { x: 195, y: 86, radius: 135, tint: "251, 191, 36", intensity: 0.23, flicker: 0.1, phase: 0.2 },
+          {
+            x: 420, y: 275, baseX: 420, baseY: 275, moveX: 105, moveY: 0, moveSpeed: 1.0,
+            radius: 140, tint: "186, 230, 253", intensity: 0.23, flicker: 0.06, phase: 1.3,
+          },
+          {
+            x: 785, y: 440, baseX: 785, baseY: 440, moveX: 0, moveY: 95, moveSpeed: 0.95,
+            radius: 135, tint: "245, 158, 11", intensity: 0.23, flicker: 0.1, phase: 2.7,
+          },
+        ],
+        spotlights: [
+          {
+            x: 320, y: 30, baseAngle: Math.PI * 0.5, sweepArc: Math.PI * 0.32,
+            sweepSpeed: 1.0, range: 235, fov: Math.PI / 5, tint: "253, 230, 138",
+            phase: 0.5, angle: Math.PI * 0.5, polygon: [],
+          },
+          {
+            x: 720, y: 36, baseAngle: Math.PI * 0.35, sweepArc: Math.PI * 0.3,
+            sweepSpeed: 1.05, range: 250, fov: Math.PI / 5.2, tint: "186, 230, 253",
+            phase: 2.1, angle: Math.PI * 0.35, polygon: [],
+          },
+        ],
+        moonBeams: [
+          { points: [{ x: 110, y: 24 }, { x: 230, y: 24 }, { x: 310, y: 180 }, { x: 170, y: 180 }], alpha: 0.05 },
+          { points: [{ x: 640, y: 24 }, { x: 760, y: 24 }, { x: 850, y: 200 }, { x: 710, y: 200 }], alpha: 0.05 },
+        ],
+        floorLabels: [
+          { text: "OMEGA-CORE", x: 480, y: 48, size: 11 },
+          { text: "FINAL ESCAPE", x: 480, y: 556, size: 10 },
+        ],
+        guards: [
+          {
+            id: "G-1",
+            waypoints: [{ x: 88, y: 88 }, { x: 88, y: 390 }, { x: 88, y: 88 }],
+            speed: 96, visionRange: 210, visionAngle: Math.PI / 3.0, waitTime: 0.5,
+          },
+          {
+            id: "G-2",
+            waypoints: [{ x: 315, y: 522 }, { x: 625, y: 522 }, { x: 315, y: 522 }],
+            speed: 104, visionRange: 220, visionAngle: Math.PI / 2.9, waitTime: 0.45,
+          },
+          {
+            id: "G-3",
+            waypoints: [{ x: 878, y: 175 }, { x: 878, y: 515 }, { x: 878, y: 175 }],
+            speed: 102, visionRange: 215, visionAngle: Math.PI / 3.0, waitTime: 0.5,
+          },
+          {
+            id: "G-4",
+            waypoints: [{ x: 520, y: 88 }, { x: 790, y: 88 }, { x: 520, y: 88 }],
+            speed: 100, visionRange: 205, visionAngle: Math.PI / 3.0, waitTime: 0.5,
+          },
+          {
+            id: "G-5",
+            waypoints: [{ x: 320, y: 255 }, { x: 590, y: 255 }, { x: 320, y: 255 }],
+            speed: 94, visionRange: 195, visionAngle: Math.PI / 3.1, waitTime: 0.55,
+          },
+        ],
+      };
+    }
+
     if (levelNumber === 3) {
       return {
         number: 3,
@@ -1114,6 +1212,7 @@
       this.peakAlert = 0;
       this.detectionRate = 0;
       this.detectionCountdown = null;
+      this.timeExpired = false;
       this.elapsedTime = 0;
       this.lastBonusBreakdown = "";
       this.tutorialStep = 0;
@@ -1202,6 +1301,7 @@
       this.peakAlert = 0;
       this.detectionRate = 0;
       this.detectionCountdown = null;
+      this.timeExpired = false;
       this.elapsedTime = 0;
       this.lastBonusBreakdown = "";
       this.tutorialStep = 0;
@@ -1586,6 +1686,15 @@
       this.updateTutorial(dt);
       this.checkIntelPickups();
       this.checkExtraction();
+
+      if (
+        this.state === GAME_STATE.PLAYING &&
+        this.level.timeLimit &&
+        this.elapsedTime >= this.level.timeLimit
+      ) {
+        this.timeExpired = true;
+        this.state = GAME_STATE.GAME_OVER;
+      }
     }
 
     updateTutorial(dt) {
@@ -2045,7 +2154,11 @@
       this.ui.scoreValue.textContent = String(this.score).padStart(4, "0");
       this.ui.scoreValue.classList.toggle("score-pop", this.scoreFlash > 0);
       this.ui.timerValue.textContent =
-        this.currentLevel === 1 ? "PRACTICE" : formatTime(this.elapsedTime);
+        this.currentLevel === 1
+          ? "PRACTICE"
+          : this.level.timeLimit
+          ? formatTime(Math.max(0, this.level.timeLimit - this.elapsedTime))
+          : formatTime(this.elapsedTime);
 
       // Interactive Level 1 Tutorial Banner
       const showTutorial =
@@ -2179,9 +2292,10 @@
 
       if (this.state === GAME_STATE.GAME_OVER) {
         this.ui.endEyebrow.textContent = `${lvlStr} · Game Over`;
-        this.ui.endTitle.textContent = "Game Over";
-        this.ui.endCopy.textContent =
-          "A guard locked onto your silhouette before you could slip away.";
+        this.ui.endTitle.textContent = this.timeExpired ? "Time Expired" : "Game Over";
+        this.ui.endCopy.textContent = this.timeExpired
+          ? "The extraction window closed before you could escape."
+          : "A guard locked onto your silhouette before you could slip away.";
         this.ui.endStats.textContent =
           `Score: ${this.score}  |  Intel: ${this.intelCollected}/${totalIntel}\n` +
           `Time survived: ${formatTime(this.elapsedTime)}  |  Peak alert: ${Math.round(this.peakAlert)}%`;

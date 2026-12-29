@@ -1,8 +1,8 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 7: Guard Vision System
-   Pure HTML5 Canvas 2D stealth game with dual-tier color-coded raycasted
-   enemy vision cones (caution sweep vs inner danger core vs crimson alert),
-   continuous rotating vision sweeps, and lock-on sightline tracking.
+   Shadow Disguise — Phase 8: Collision & Interaction System
+   Pure HTML5 Canvas 2D stealth game with unified solid collision between
+   player, walls, obstacles, and patrolling enemies, plus authoritative
+   post-collision shadow-zone and lighting evaluation.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -123,8 +123,8 @@
         { x: 114, y: 332, w: 30, h: 28, type: "crate" },
         { x: 28, y: 28, w: 40, h: 36, type: "crate" },
         { x: 224, y: 534, w: 44, h: 32, type: "crate" },
-        { x: 722, y: 472, w: 46, h: 42, type: "crate" },
-        { x: 772, y: 486, w: 32, h: 28, type: "crate" },
+        { x: 718, y: 526, w: 46, h: 42, type: "crate" },
+        { x: 768, y: 540, w: 32, h: 28, type: "crate" },
 
         // Reinforced concrete pillars
         { x: 72, y: 180, w: 36, h: 36, type: "pillar" },
@@ -145,7 +145,7 @@
         { x: 424, y: 462, w: 132, h: 96 },
         { x: 556, y: 42, w: 72, h: 142 },
         { x: 718, y: 274, w: 118, h: 94 },
-        { x: 696, y: 432, w: 148, h: 118 },
+        { x: 696, y: 432, w: 148, h: 86 },
       ],
       // Static illuminated zones (overhead lamps casting raycasted shadows)
       lamps: [
@@ -182,7 +182,7 @@
         { text: "SEC-04", x: 332, y: 116, size: 11 },
         { text: "WEST BAY", x: 106, y: 382, size: 9 },
         { text: "SERVER CORE", x: 481, y: 286, size: 9 },
-        { text: "STORAGE B", x: 752, y: 548, size: 9 },
+        { text: "STORAGE B", x: 846, y: 558, size: 9 },
       ],
       guards: [
         {
@@ -350,6 +350,56 @@
     }
 
     return collided;
+  }
+
+  // Solid circle-vs-circle separation keeping entity A outside entity B.
+  // Projects entity A's velocity along the tangent so movement slides cleanly.
+  function resolveCircleCircleCollision(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    const minDist = a.radius + b.radius;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq >= minDist * minDist) return false;
+
+    const dist = Math.sqrt(distSq);
+    let nx = 1;
+    let ny = 0;
+    let overlap = minDist;
+
+    if (dist > 0.0001) {
+      nx = dx / dist;
+      ny = dy / dist;
+      overlap = minDist - dist;
+    }
+
+    a.x += nx * overlap;
+    a.y += ny * overlap;
+
+    if (typeof a.vx === "number" && typeof a.vy === "number") {
+      const intoNormal = a.vx * nx + a.vy * ny;
+      if (intoNormal < 0) {
+        a.vx -= intoNormal * nx;
+        a.vy -= intoNormal * ny;
+      }
+    }
+
+    return true;
+  }
+
+  function clampEntityToBounds(entity) {
+    const minX = entity.radius + WORLD.BORDER;
+    const maxX = WORLD.WIDTH - entity.radius - WORLD.BORDER;
+    const minY = entity.radius + WORLD.BORDER;
+    const maxY = WORLD.HEIGHT - entity.radius - WORLD.BORDER;
+    let clamped = false;
+
+    if (entity.x < minX) { entity.x = minX; if (entity.vx < 0) entity.vx = 0; clamped = true; }
+    if (entity.x > maxX) { entity.x = maxX; if (entity.vx > 0) entity.vx = 0; clamped = true; }
+    if (entity.y < minY) { entity.y = minY; if (entity.vy < 0) entity.vy = 0; clamped = true; }
+    if (entity.y > maxY) { entity.y = maxY; if (entity.vy > 0) entity.vy = 0; clamped = true; }
+
+    return clamped;
   }
 
   function normalizeAngle(angle) {
@@ -589,6 +639,8 @@
       disguiseEnergy: 100,
       moving: false,
       colliding: false,
+      touchingEnemy: false,
+      bumpCooldown: 0,
       stridePhase: 0,
       idlePhase: 0,
       pulse: 0,
@@ -848,6 +900,8 @@
       this.alertLevel = 0;
       this.elapsedTime = 0;
       this.globalTime = 0;
+      this.shakeTime = 0;
+      this.shakeStrength = 0;
       this.lastFrameTime = 0;
       this.rafId = null;
 
@@ -918,6 +972,8 @@
       this.ripples = [];
       this.alertLevel = 0;
       this.elapsedTime = 0;
+      this.shakeTime = 0;
+      this.shakeStrength = 0;
     }
 
     updateGuardCones() {
@@ -1177,12 +1233,125 @@
       }
     }
 
+    triggerShake(strength, duration) {
+      this.shakeStrength = Math.max(this.shakeStrength, strength);
+      this.shakeTime = Math.max(this.shakeTime, duration);
+    }
+
     update(dt) {
       this.elapsedTime += dt;
+      if (this.shakeTime > 0) {
+        this.shakeTime = Math.max(0, this.shakeTime - dt);
+        if (this.shakeTime === 0) this.shakeStrength = 0;
+      }
+
+      // 1. Move player and resolve walls, obstacles, enemies & bounds
       this.updatePlayer(dt);
-      this.updateGuards(dt);
+
+      // 2. Move patrolling guards and keep them clear of walls/obstacles
+      this.updateGuardMovement(dt);
+
+      // 3. Authoritative post-movement solid collision pass (prevents any guard
+      //    or corner from shoving the player through walls, crates, or enemies)
+      const bumpedGuards = this.resolveAllPlayerCollisions();
+
+      // 4. Re-evaluate shadow zone & light exposure at the EXACT final position
+      this.updatePlayerLighting(dt);
+
+      // 5. Handle physical bump interactions using post-collision stealth state
+      this.handleEnemyBumpInteractions(bumpedGuards);
+
+      // 6. Update disguise energy using final post-collision stealth state
+      this.updateDisguiseEnergy(dt);
+
+      // 7. Run guard vision & detection against final coordinates and visibility
+      this.updateGuardVision(dt);
       this.updateDetection(dt);
       this.checkExtraction();
+    }
+
+    resolveAllPlayerCollisions() {
+      const p = this.player;
+      const bumped = [];
+      let hitSolid = false;
+
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < this.guards.length; i++) {
+          const g = this.guards[i];
+          if (resolveCircleCircleCollision(p, g)) {
+            hitSolid = true;
+            if (!bumped.includes(g)) bumped.push(g);
+          }
+        }
+        if (resolveCircleRectCollisions(p, this.solids)) hitSolid = true;
+        if (clampEntityToBounds(p)) hitSolid = true;
+      }
+
+      p.colliding = p.colliding || hitSolid;
+      p.touchingEnemy = bumped.length > 0;
+      return bumped;
+    }
+
+    handleEnemyBumpInteractions(bumpedGuards) {
+      const p = this.player;
+      if (bumpedGuards.length === 0 || p.bumpCooldown > 0) return;
+
+      p.bumpCooldown = 0.28;
+
+      if (!p.hidden) {
+        // Bumping into a guard while visible immediately jolts them toward the player
+        for (let i = 0; i < bumpedGuards.length; i++) {
+          const g = bumpedGuards[i];
+          const ang = Math.atan2(p.y - g.y, p.x - g.x);
+          g.lastSeen = { x: p.x, y: p.y };
+          g.investigateTimer = 1.8;
+          g.suspicion = Math.min(1, g.suspicion + 0.38);
+          g.angle = lerpAngle(g.angle, ang, 0.8);
+          g.alertState = g.suspicion >= 0.85 ? "alert" : "suspicious";
+        }
+        this.alertLevel = Math.min(100, this.alertLevel + 16);
+        this.triggerShake(3.2, 0.14);
+        this.ripples.push({
+          x: p.x,
+          y: p.y,
+          age: 0,
+          maxAge: 0.36,
+          maxRadius: 28,
+          color: "249, 115, 22",
+        });
+      } else {
+        // Still physically blocked inside shadow, with subtle stealth contact cue
+        this.ripples.push({
+          x: p.x,
+          y: p.y,
+          age: 0,
+          maxAge: 0.32,
+          maxRadius: 22,
+          color: "129, 140, 248",
+        });
+      }
+    }
+
+    updateDisguiseEnergy(dt) {
+      const p = this.player;
+      if (p.disguised) {
+        const drainRate = p.hidden
+          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 0.4
+          : p.inLight
+          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 1.25
+          : PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC;
+        p.disguiseEnergy = Math.max(0, p.disguiseEnergy - drainRate * dt);
+        if (p.disguiseEnergy <= 0) {
+          p.disguised = false;
+        }
+      } else {
+        const recharge =
+          PLAYER_CONFIG.DISGUISE_RECHARGE_PER_SEC +
+          (p.hidden ? PLAYER_CONFIG.DISGUISE_RECHARGE_SHADOW_BONUS : p.inLight ? -8 : 0);
+        p.disguiseEnergy = Math.min(100, p.disguiseEnergy + recharge * dt);
+      }
+
+      p.pulse += dt * 3.5;
     }
 
     updatePlayer(dt) {
@@ -1190,6 +1359,7 @@
       const move = this.input.getMoveVector();
       const hasInput = move.x !== 0 || move.y !== 0;
       p.sneaking = this.input.isSneaking();
+      if (p.bumpCooldown > 0) p.bumpCooldown = Math.max(0, p.bumpCooldown - dt);
 
       // Target velocity based on movement stance
       let maxSpeed = PLAYER_CONFIG.SPEED_NORMAL;
@@ -1220,7 +1390,7 @@
         p.vy = 0;
       }
 
-      // Sub-stepped movement & multi-pass sliding collision vs walls + obstacles
+      // Sub-stepped movement & multi-pass sliding collision vs walls, obstacles & guards
       const substeps = PLAYER_CONFIG.COLLISION_SUBSTEPS;
       const subDt = dt / substeps;
       let collided = false;
@@ -1229,19 +1399,17 @@
         p.x += p.vx * subDt;
         p.y += p.vy * subDt;
 
+        for (let i = 0; i < this.guards.length; i++) {
+          if (resolveCircleCircleCollision(p, this.guards[i])) {
+            collided = true;
+          }
+        }
         if (resolveCircleRectCollisions(p, this.solids)) {
           collided = true;
         }
-
-        // Clamp against interior arena perimeter
-        const minX = p.radius + WORLD.BORDER;
-        const maxX = WORLD.WIDTH - p.radius - WORLD.BORDER;
-        const minY = p.radius + WORLD.BORDER;
-        const maxY = WORLD.HEIGHT - p.radius - WORLD.BORDER;
-        if (p.x < minX) { p.x = minX; if (p.vx < 0) p.vx = 0; collided = true; }
-        if (p.x > maxX) { p.x = maxX; if (p.vx > 0) p.vx = 0; collided = true; }
-        if (p.y < minY) { p.y = minY; if (p.vy < 0) p.vy = 0; collided = true; }
-        if (p.y > maxY) { p.y = maxY; if (p.vy > 0) p.vy = 0; collided = true; }
+        if (clampEntityToBounds(p)) {
+          collided = true;
+        }
       }
 
       p.colliding = collided;
@@ -1279,30 +1447,48 @@
         p.stepTimer = 0.22;
         p.idlePhase += dt * 2.4;
       }
-
-      this.updatePlayerLighting(dt);
-
-      if (p.disguised) {
-        const drainRate = p.hidden
-          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 0.4
-          : p.inLight
-          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 1.25
-          : PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC;
-        p.disguiseEnergy = Math.max(0, p.disguiseEnergy - drainRate * dt);
-        if (p.disguiseEnergy <= 0) {
-          p.disguised = false;
-        }
-      } else {
-        const recharge =
-          PLAYER_CONFIG.DISGUISE_RECHARGE_PER_SEC +
-          (p.hidden ? PLAYER_CONFIG.DISGUISE_RECHARGE_SHADOW_BONUS : p.inLight ? -8 : 0);
-        p.disguiseEnergy = Math.min(100, p.disguiseEnergy + recharge * dt);
-      }
-
-      p.pulse += dt * 3.5;
     }
 
-    updateGuards(dt) {
+    updateGuardMovement(dt) {
+      for (let i = 0; i < this.guards.length; i++) {
+        const g = this.guards[i];
+        g.sweepPhase += dt;
+
+        if (g.alertState === "patrol") {
+          if (g.waitTimer > 0) {
+            g.waitTimer -= dt;
+            const scan = Math.sin((g.waitTime - g.waitTimer) * 3.4) * 0.76; // ±43° corner scan
+            g.angle = lerpAngle(g.angle, g.lookBaseAngle + scan, 3.4 * dt);
+          } else {
+            const target = g.waypoints[g.waypointIndex];
+            const dx = target.x - g.x;
+            const dy = target.y - g.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist < 6) {
+              g.waypointIndex = (g.waypointIndex + 1) % g.waypoints.length;
+              const nextTarget = g.waypoints[g.waypointIndex];
+              g.lookBaseAngle = Math.atan2(nextTarget.y - g.y, nextTarget.x - g.x);
+              g.waitTimer = g.waitTime;
+            } else {
+              const targetAngle = Math.atan2(dy, dx);
+              g.lookBaseAngle = targetAngle;
+              const walkSweep = Math.sin(g.sweepPhase * 1.85) * 0.23; // ±13° patrol glance
+              g.angle = lerpAngle(g.angle, targetAngle + walkSweep, 4.6 * dt);
+              g.x += (dx / dist) * g.speed * dt;
+              g.y += (dy / dist) * g.speed * dt;
+              g.stridePhase += dt * 6.8;
+            }
+          }
+        }
+
+        // Defensively keep guards out of all solid walls & obstacles
+        resolveCircleRectCollisions(g, this.solids);
+        clampEntityToBounds(g);
+      }
+    }
+
+    updateGuardVision(dt) {
       const p = this.player;
 
       for (let i = 0; i < this.guards.length; i++) {
@@ -1327,15 +1513,12 @@
           withinRange &&
           hasLineOfSight(g.x, g.y, p.x, p.y, this.solids);
 
-        // Strictly enforce Phase 6/7 rule:
         // Hidden players completely inside dark shadow zones MUST NOT be detected.
         const playerVisible = !p.hidden;
         g.seesPlayer = playerVisible && hasLOS;
         g.inDangerCore =
           g.seesPlayer && playerDist <= dangerRange && angDelta <= dangerHalfFov;
         g.sweepingHiddenPlayer = p.hidden && hasLOS;
-
-        g.sweepPhase += dt;
 
         if (g.seesPlayer) {
           g.lastSeen = { x: p.x, y: p.y };
@@ -1361,33 +1544,6 @@
             }
           } else {
             g.alertState = "patrol";
-
-            // Smooth waypoint patrol with continuous rotating vision sweep
-            if (g.waitTimer > 0) {
-              g.waitTimer -= dt;
-              const scan = Math.sin((g.waitTime - g.waitTimer) * 3.4) * 0.76; // ±43° corner scan
-              g.angle = lerpAngle(g.angle, g.lookBaseAngle + scan, 3.4 * dt);
-            } else {
-              const target = g.waypoints[g.waypointIndex];
-              const dx = target.x - g.x;
-              const dy = target.y - g.y;
-              const dist = Math.hypot(dx, dy);
-
-              if (dist < 6) {
-                g.waypointIndex = (g.waypointIndex + 1) % g.waypoints.length;
-                const nextTarget = g.waypoints[g.waypointIndex];
-                g.lookBaseAngle = Math.atan2(nextTarget.y - g.y, nextTarget.x - g.x);
-                g.waitTimer = g.waitTime;
-              } else {
-                const targetAngle = Math.atan2(dy, dx);
-                g.lookBaseAngle = targetAngle;
-                const walkSweep = Math.sin(g.sweepPhase * 1.85) * 0.23; // ±13° patrol glance
-                g.angle = lerpAngle(g.angle, targetAngle + walkSweep, 4.6 * dt);
-                g.x += (dx / dist) * g.speed * dt;
-                g.y += (dy / dist) * g.speed * dt;
-                g.stridePhase += dt * 6.8;
-              }
-            }
           }
         }
 
@@ -1533,6 +1689,13 @@
       const ctx = this.ctx;
       ctx.clearRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
 
+      ctx.save();
+      if (this.shakeTime > 0 && this.shakeStrength > 0) {
+        const sx = (Math.random() - 0.5) * 2 * this.shakeStrength;
+        const sy = (Math.random() - 0.5) * 2 * this.shakeStrength;
+        ctx.translate(sx, sy);
+      }
+
       // 1. Pre-rendered procedural concrete floor
       ctx.drawImage(this.floorCache, 0, 0);
 
@@ -1582,6 +1745,7 @@
 
       // 14. Moody stealth vignette & alert edge pulse
       this.drawVignette(ctx);
+      ctx.restore();
     }
 
     renderLightmap() {

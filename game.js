@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 13: Level 2 Vault Infiltration Design
+   Shadow Disguise — Phase 14: Guard AI (Patrol, Detection, Alert & Chase)
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -1689,11 +1689,29 @@
     }
 
     updateGuardMovement(dt) {
+      const p = this.player;
+
       for (let i = 0; i < this.guards.length; i++) {
         const g = this.guards[i];
         g.sweepPhase += dt;
 
-        if (g.alertState === "patrol") {
+        if (g.alertState === "chase" || g.alertState === "alert") {
+          // Active pursuit toward visible player (or last seen position)
+          const targetX = g.seesPlayer ? p.x : g.lastSeen ? g.lastSeen.x : g.x;
+          const targetY = g.seesPlayer ? p.y : g.lastSeen ? g.lastSeen.y : g.y;
+          const dx = targetX - g.x;
+          const dy = targetY - g.y;
+          const dist = Math.hypot(dx, dy);
+
+          if (dist > 6) {
+            const chaseSpeed = g.speed * 1.42;
+            const targetAngle = Math.atan2(dy, dx);
+            g.angle = lerpAngle(g.angle, targetAngle, 7.5 * dt);
+            g.x += (dx / dist) * chaseSpeed * dt;
+            g.y += (dy / dist) * chaseSpeed * dt;
+            g.stridePhase += dt * 10.5;
+          }
+        } else if (g.alertState === "patrol") {
           if (g.waitTimer > 0) {
             g.waitTimer -= dt;
             const scan = Math.sin((g.waitTime - g.waitTimer) * 3.4) * 0.76; // ±43° corner scan
@@ -1761,12 +1779,17 @@
 
         if (g.seesPlayer) {
           g.lastSeen = { x: p.x, y: p.y };
-          g.investigateTimer = 1.65;
+          g.investigateTimer = 2.1;
           const rangeBoost = g.inDangerCore ? 1.45 : 0.85;
           const lightBoost = p.inLight ? 1.3 : 1;
           g.suspicion = Math.min(1, g.suspicion + dt * 2.0 * rangeBoost * lightBoost);
-          g.angle = lerpAngle(g.angle, angleToPlayer, 4.4 * dt);
-          g.alertState = g.suspicion >= 0.85 ? "alert" : "suspicious";
+          g.angle = lerpAngle(g.angle, angleToPlayer, 4.8 * dt);
+          g.alertState =
+            g.suspicion >= 0.85
+              ? "alert"
+              : g.suspicion >= 0.42
+              ? "chase"
+              : "suspicious";
         } else {
           g.suspicion = Math.max(0, g.suspicion - dt * 1.15);
 
@@ -2588,7 +2611,7 @@
                 this.solids
               );
 
-        const isAlert = g.alertState === "alert" || this.alertLevel >= 80;
+        const isAlert = g.alertState === "alert" || g.alertState === "chase" || this.alertLevel >= 80;
         const isSuspicious = g.seesPlayer || g.alertState === "suspicious";
 
         // Outer peripheral caution zone
@@ -2640,7 +2663,7 @@
         const g = this.guards[i];
         if (!g.outerCone || g.outerCone.length < 3) continue;
 
-        const isAlert = g.alertState === "alert" || this.alertLevel >= 80;
+        const isAlert = g.alertState === "alert" || g.alertState === "chase" || this.alertLevel >= 80;
         const isSuspicious = g.seesPlayer || g.alertState === "suspicious";
 
         // Outer boundary rim

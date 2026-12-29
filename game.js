@@ -1,8 +1,8 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 5: Core Shadow Disguise Mechanic
-   Pure HTML5 Canvas 2D stealth game where the player becomes visually hidden
-   ONLY when completely inside a shadow zone and free of light exposure,
-   with silky delta-time-independent transitions between hidden and visible.
+   Shadow Disguise — Phase 6: Enemy Patrol & Detection System
+   Pure HTML5 Canvas 2D stealth game where patrolling guards scan waypoints,
+   detect players ONLY when visible and inside their raycasted detection
+   range, and completely overlook players hidden inside dark shadow zones.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -600,6 +600,7 @@
     return defs.map((def, idx) => {
       const start = def.waypoints[0];
       const next = def.waypoints[1] || start;
+      const startAngle = Math.atan2(next.y - start.y, next.x - start.x);
       return {
         id: def.id,
         waypoints: def.waypoints.map((p) => ({ x: p.x, y: p.y })),
@@ -607,13 +608,18 @@
         x: start.x,
         y: start.y,
         radius: 15,
-        angle: Math.atan2(next.y - start.y, next.x - start.x),
+        angle: startAngle,
+        lookBaseAngle: startAngle,
         speed: def.speed,
         visionRange: def.visionRange,
         visionAngle: def.visionAngle,
         waitTime: def.waitTime,
         waitTimer: 0,
+        alertState: "patrol",      // "patrol" | "suspicious" | "alert"
         seesPlayer: false,
+        sweepingHiddenPlayer: false,
+        lastSeen: null,
+        investigateTimer: 0,
         suspicion: 0,
         stridePhase: idx * 2.1,
       };
@@ -963,25 +969,6 @@
       return false;
     }
 
-    isPointInGuardBeam(px, py) {
-      for (let i = 0; i < this.guards.length; i++) {
-        const g = this.guards[i];
-        const dx = px - g.x;
-        const dy = py - g.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist <= g.visionRange) {
-          const ang = Math.atan2(dy, dx);
-          if (
-            Math.abs(angleDiff(g.angle, ang)) <= g.visionAngle * 0.5 &&
-            hasLineOfSight(g.x, g.y, px, py, this.solids)
-          ) {
-            return true;
-          }
-        }
-      }
-      return false;
-    }
-
     updatePlayerLighting(dt, snap = false) {
       const p = this.player;
       const wasHidden = p.hidden;
@@ -1005,27 +992,26 @@
       p.inShadow = fullyInside;
       p.partialShadow = !fullyInside && overlappingAny;
 
-      // Check partial light exposure across center + 8 body-perimeter points
+      // Check partial environmental light exposure (lamps + sweeping spotlights)
+      // across center + 8 body-perimeter points. Guard flashlights are checked
+      // separately so sweeping a flashlight past a fully hidden player in dark
+      // shadow NEVER reveals them.
       const samples = getBodySamplePoints(p);
       let exposedToLight = false;
-      let exposedToGuardBeam = false;
 
       for (let i = 0; i < samples.length; i++) {
         const pt = samples[i];
-        if (!exposedToLight && this.isPointLit(pt.x, pt.y)) {
+        if (this.isPointLit(pt.x, pt.y)) {
           exposedToLight = true;
+          break;
         }
-        if (!exposedToGuardBeam && this.isPointInGuardBeam(pt.x, pt.y)) {
-          exposedToGuardBeam = true;
-        }
-        if (exposedToLight && exposedToGuardBeam) break;
       }
 
-      p.inLight = exposedToLight || exposedToGuardBeam;
+      p.inLight = exposedToLight;
 
       // Core shadow disguise rule:
       // Player is visually hidden ONLY when completely inside a shadow zone
-      // AND not even partially exposed to any light source or guard beam.
+      // AND not even partially exposed to any environmental light source.
       p.hidden = p.inShadow && !p.inLight;
 
       // Discrete gameplay lighting tier
@@ -1291,55 +1277,79 @@
 
       for (let i = 0; i < this.guards.length; i++) {
         const g = this.guards[i];
-
-        if (g.waitTimer > 0) {
-          g.waitTimer -= dt;
-        } else {
-          const target = g.waypoints[g.waypointIndex];
-          const dx = target.x - g.x;
-          const dy = target.y - g.y;
-          const dist = Math.hypot(dx, dy);
-
-          if (dist < 6) {
-            g.waypointIndex = (g.waypointIndex + 1) % g.waypoints.length;
-            g.waitTimer = g.waitTime;
-          } else {
-            const targetAngle = Math.atan2(dy, dx);
-            g.angle = lerpAngle(g.angle, targetAngle, 5.2 * dt);
-            g.x += (dx / dist) * g.speed * dt;
-            g.y += (dy / dist) * g.speed * dt;
-            g.stridePhase += dt * 6.8;
-          }
-        }
-
         const toPlayerX = p.x - g.x;
         const toPlayerY = p.y - g.y;
         const playerDist = Math.hypot(toPlayerX, toPlayerY);
-
-        let effectiveRange = g.visionRange;
-        if (p.lightLevel === 0) effectiveRange *= 0.68;
-        else if (p.lightLevel === 1) effectiveRange *= 1.18;
-        if (p.disguised) effectiveRange *= 0.65;
-
         const angleToPlayer = Math.atan2(toPlayerY, toPlayerX);
+
+        // Effective detection range reacts to light exposure & manual disguise
+        let effectiveRange = g.visionRange;
+        if (p.inLight) effectiveRange *= 1.18;
+        if (p.disguised && !p.inLight) effectiveRange *= 0.65;
+
         const withinCone =
           Math.abs(angleDiff(g.angle, angleToPlayer)) <= g.visionAngle * 0.5;
         const withinRange = playerDist <= effectiveRange;
-
-        g.seesPlayer =
+        const hasLOS =
           withinCone &&
           withinRange &&
           hasLineOfSight(g.x, g.y, p.x, p.y, this.solids);
 
-        if (playerDist < g.radius + p.radius + 4) {
-          g.seesPlayer = true;
-        }
+        // Strictly enforce Phase 6 rule:
+        // Hidden players completely inside dark shadow zones MUST NOT be detected.
+        const playerVisible = !p.hidden;
+        g.seesPlayer = playerVisible && hasLOS;
+        g.sweepingHiddenPlayer = p.hidden && hasLOS;
 
         if (g.seesPlayer) {
-          g.suspicion = Math.min(1, g.suspicion + dt * 2.5);
-          g.angle = lerpAngle(g.angle, angleToPlayer, 2.2 * dt);
+          g.lastSeen = { x: p.x, y: p.y };
+          g.investigateTimer = 1.65;
+          g.suspicion = Math.min(1, g.suspicion + dt * (p.inLight ? 3.0 : 2.1));
+          g.angle = lerpAngle(g.angle, angleToPlayer, 3.6 * dt);
+          g.alertState = g.suspicion >= 0.92 ? "alert" : "suspicious";
         } else {
-          g.suspicion = Math.max(0, g.suspicion - dt * 1.4);
+          g.suspicion = Math.max(0, g.suspicion - dt * 1.15);
+
+          if (g.investigateTimer > 0 && g.lastSeen) {
+            // Brief suspicious pause scanning toward player's last known spot
+            g.investigateTimer -= dt;
+            const lastAng = Math.atan2(g.lastSeen.y - g.y, g.lastSeen.x - g.x);
+            const scanOffset = Math.sin(this.globalTime * 3.4 + i) * 0.42;
+            g.angle = lerpAngle(g.angle, lastAng + scanOffset, 2.8 * dt);
+            g.alertState = "suspicious";
+            if (g.investigateTimer <= 0) {
+              g.lastSeen = null;
+              g.alertState = "patrol";
+            }
+          } else {
+            g.alertState = "patrol";
+
+            // Normal smooth waypoint patrol with subtle corner head-scans
+            if (g.waitTimer > 0) {
+              g.waitTimer -= dt;
+              const scan = Math.sin((g.waitTime - g.waitTimer) * 3.2) * 0.34;
+              g.angle = lerpAngle(g.angle, g.lookBaseAngle + scan, 3.0 * dt);
+            } else {
+              const target = g.waypoints[g.waypointIndex];
+              const dx = target.x - g.x;
+              const dy = target.y - g.y;
+              const dist = Math.hypot(dx, dy);
+
+              if (dist < 6) {
+                g.waypointIndex = (g.waypointIndex + 1) % g.waypoints.length;
+                const nextTarget = g.waypoints[g.waypointIndex];
+                g.lookBaseAngle = Math.atan2(nextTarget.y - g.y, nextTarget.x - g.x);
+                g.waitTimer = g.waitTime;
+              } else {
+                const targetAngle = Math.atan2(dy, dx);
+                g.lookBaseAngle = targetAngle;
+                g.angle = lerpAngle(g.angle, targetAngle, 5.2 * dt);
+                g.x += (dx / dist) * g.speed * dt;
+                g.y += (dy / dist) * g.speed * dt;
+                g.stridePhase += dt * 6.8;
+              }
+            }
+          }
         }
       }
     }
@@ -1472,6 +1482,9 @@
 
       // 3. Extraction helipad/hatch
       this.drawExtraction(ctx);
+
+      // 3b. Subtle patrol route hints beneath guards
+      this.drawPatrolPaths(ctx);
 
       // 4. Footstep ripples
       this.drawRipples(ctx);
@@ -1916,6 +1929,38 @@
       }
     }
 
+    drawPatrolPaths(ctx) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.085)";
+      ctx.fillStyle = "rgba(245, 158, 11, 0.16)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 10]);
+
+      for (let i = 0; i < this.guards.length; i++) {
+        const pts = this.guards[i].waypoints;
+        if (pts.length < 2) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let k = 1; k < pts.length; k++) {
+          ctx.lineTo(pts[k].x, pts[k].y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        // Tiny waypoint markers
+        ctx.setLineDash([]);
+        for (let k = 0; k < pts.length; k++) {
+          ctx.beginPath();
+          ctx.arc(pts[k].x, pts[k].y, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.setLineDash([4, 10]);
+      }
+
+      ctx.restore();
+    }
+
     drawGuardVisionCones(ctx) {
       const rayCount = 38;
 
@@ -1936,25 +1981,32 @@
         }
         ctx.closePath();
 
-        const isAlert = g.seesPlayer || this.alertLevel >= DETECTION_CONFIG.ALERT_THRESHOLD;
+        const isAlert = g.alertState === "alert" || this.alertLevel >= 80;
+        const isSuspicious = g.seesPlayer || g.alertState === "suspicious";
         const grad = ctx.createRadialGradient(g.x, g.y, 8, g.x, g.y, g.visionRange);
         if (isAlert) {
-          grad.addColorStop(0, "rgba(239, 68, 68, 0.42)");
-          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.18)");
+          grad.addColorStop(0, "rgba(239, 68, 68, 0.44)");
+          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.2)");
           grad.addColorStop(1, "rgba(239, 68, 68, 0)");
+        } else if (isSuspicious) {
+          grad.addColorStop(0, "rgba(249, 115, 22, 0.36)");
+          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.16)");
+          grad.addColorStop(1, "rgba(249, 115, 22, 0)");
         } else {
-          grad.addColorStop(0, "rgba(253, 224, 71, 0.28)");
-          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.11)");
+          grad.addColorStop(0, "rgba(253, 224, 71, 0.26)");
+          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.1)");
           grad.addColorStop(1, "rgba(245, 158, 11, 0)");
         }
 
         ctx.fillStyle = grad;
         ctx.fill();
 
-        // Crisp subtle flashlight edge outline
+        // Crisp subtle flashlight edge outline marking detection range
         ctx.strokeStyle = isAlert
-          ? "rgba(248, 113, 113, 0.2)"
-          : "rgba(251, 191, 36, 0.1)";
+          ? "rgba(248, 113, 113, 0.28)"
+          : isSuspicious
+          ? "rgba(251, 146, 60, 0.24)"
+          : "rgba(251, 191, 36, 0.12)";
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.restore();
@@ -2323,15 +2375,27 @@
 
       ctx.restore();
 
-      // When fully hidden, draw a faint crisp stealth contour so player never loses track of themselves
+      // When fully hidden, draw a faint crisp stealth contour so player never loses track of themselves.
+      // If a guard beam sweeps directly across the player while hidden, show a subtle "UNSEEN" cue.
       if (c > 0.45) {
+        const sweptWhileHidden =
+          p.hidden && this.guards.some((g) => g.sweepingHiddenPlayer);
         ctx.save();
         ctx.globalAlpha = (c - 0.45) * 0.95;
-        ctx.strokeStyle = "rgba(165, 180, 252, 0.52)";
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = sweptWhileHidden
+          ? "rgba(129, 140, 248, 0.88)"
+          : "rgba(165, 180, 252, 0.52)";
+        ctx.lineWidth = sweptWhileHidden ? 1.6 : 1;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius * scale, 0, Math.PI * 2);
         ctx.stroke();
+
+        if (sweptWhileHidden && this.state === GAME_STATE.PLAYING) {
+          ctx.font = "700 8px 'Cascadia Code', Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "rgba(199, 210, 254, 0.9)";
+          ctx.fillText("UNSEEN", p.x, p.y - p.radius - 9);
+        }
         ctx.restore();
       }
     }

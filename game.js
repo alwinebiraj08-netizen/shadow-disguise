@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 19: Level-Specific Countdown System
+   Shadow Disguise — Phase 20: Stealth Scoring & Undetected Bonus System
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -1745,7 +1745,14 @@
         if (dist <= p.radius + 14) {
           node.collected = true;
           this.intelCollected += 1;
-          this.addScore(250, node.x, node.y - 10, "+250 INTEL");
+          const stealthBonus = p.hidden ? 50 : 0;
+          const pts = 250 + stealthBonus;
+          this.addScore(
+            pts,
+            node.x,
+            node.y - 10,
+            stealthBonus > 0 ? "+300 STEALTH INTEL" : "+250 INTEL"
+          );
           this.ripples.push({
             x: node.x,
             y: node.y,
@@ -2128,16 +2135,25 @@
       const dist = Math.hypot(this.player.x - goal.x, this.player.y - goal.y);
       if (dist <= goal.radius + this.player.radius * 0.5) {
         const extractBonus = 500;
-        const timeBonus = Math.max(0, Math.round((90 - this.elapsedTime) * 4));
-        const ghostBonus =
-          this.peakAlert === 0 ? 300 : this.peakAlert < 30 ? 150 : 0;
-        this.addScore(extractBonus + timeBonus + ghostBonus, goal.x, goal.y - 16, "EXTRACTED!");
-        this.lastBonusBreakdown =
-          ghostBonus === 300
-            ? "Ghost Rating (0% Peak Alert)"
-            : ghostBonus === 150
-            ? "Shadow Rating (<30% Peak Alert)"
-            : "Detected Briefly";
+        const timeBonus = this.level.timeLimit
+          ? Math.max(0, Math.round((this.level.timeLimit - this.elapsedTime) * 6))
+          : Math.max(0, Math.round((90 - this.elapsedTime) * 4));
+        const undetectedBonus =
+          this.peakAlert === 0 ? 500 : this.peakAlert < 30 ? 200 : 0;
+        const totalBonus = extractBonus + timeBonus + undetectedBonus;
+        this.addScore(
+          totalBonus,
+          goal.x,
+          goal.y - 16,
+          this.peakAlert === 0 ? `+${totalBonus} GHOST!` : `+${totalBonus} EXTRACTED`
+        );
+        const rating =
+          this.peakAlert === 0
+            ? "Undetected Ghost (+500)"
+            : this.peakAlert < 30
+            ? "Low Alert (+200)"
+            : "Detected (+0)";
+        this.lastBonusBreakdown = `Time +${timeBonus}  |  ${rating}`;
         this.state =
           this.currentLevel < TOTAL_LEVELS
             ? GAME_STATE.LEVEL_COMPLETE

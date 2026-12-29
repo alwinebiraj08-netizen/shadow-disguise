@@ -8,29 +8,78 @@
 </head>
 <body>
   <div class="app-shell">
-    <header class="top-bar">
+    <!-- Top Tactical Stealth HUD -->
+    <header class="top-bar" aria-label="Game heads-up display">
       <div class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
-        <h1>Shadow Disguise</h1>
-        <span class="phase-tag">Phase 8</span>
+        <div class="brand-text">
+          <h1>Shadow Disguise</h1>
+          <div class="level-chip" aria-live="polite">
+            <span id="levelBadge" class="level-num">LVL 01</span>
+            <span class="chip-sep" aria-hidden="true">&middot;</span>
+            <span id="sectorName" class="level-sector">SEC-04</span>
+          </div>
+        </div>
+        <span class="phase-tag">Phase 9</span>
       </div>
 
-      <div class="hud-meters" aria-live="polite">
-        <div class="meter-group">
-          <span class="meter-label">Status</span>
-          <span id="statusBadge" class="status-badge status-hidden">Ready</span>
+      <div class="hud-telemetry" aria-live="polite">
+        <!-- Score -->
+        <div class="hud-cell hud-score-cell">
+          <span class="hud-label">Score</span>
+          <span id="scoreValue" class="hud-value hud-mono">0000</span>
         </div>
 
-        <div class="meter-group">
-          <span class="meter-label">Disguise</span>
-          <div class="meter-track">
-            <div id="disguiseBar" class="meter-fill meter-disguise" style="width: 100%"></div>
+        <span class="hud-divider" aria-hidden="true"></span>
+
+        <!-- Mission Timer -->
+        <div class="hud-cell hud-timer-cell">
+          <span class="hud-label">Time</span>
+          <span id="timerValue" class="hud-value hud-mono">00:00.0</span>
+        </div>
+
+        <span class="hud-divider" aria-hidden="true"></span>
+
+        <!-- Intel Progress -->
+        <div class="hud-cell hud-intel-cell" title="Intel nodes collected">
+          <span class="hud-label">Intel</span>
+          <div class="intel-row">
+            <span id="intelValue" class="hud-value hud-mono">0/3</span>
+            <span id="intelPips" class="intel-pips" aria-hidden="true">
+              <i class="intel-pip"></i>
+              <i class="intel-pip"></i>
+              <i class="intel-pip"></i>
+            </span>
           </div>
         </div>
 
-        <div class="meter-group">
-          <span class="meter-label">Alert</span>
-          <div class="meter-track">
+        <span class="hud-divider" aria-hidden="true"></span>
+
+        <!-- Player Visibility Status -->
+        <div class="hud-cell hud-vis-cell">
+          <span class="hud-label">Visibility</span>
+          <div class="vis-row">
+            <span id="visIcon" class="vis-icon vis-hidden" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path class="eye-open" d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
+                <circle class="eye-pupil" cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" />
+                <line class="eye-slash" x1="3" y1="3" x2="21" y2="21" />
+              </svg>
+            </span>
+            <span id="statusBadge" class="status-badge status-hidden">Standby</span>
+          </div>
+        </div>
+
+        <span class="hud-divider" aria-hidden="true"></span>
+
+        <!-- Detection Status -->
+        <div class="hud-cell hud-detect-cell">
+          <div class="detect-head">
+            <span class="hud-label">Detection</span>
+            <span id="detectionText" class="detect-state detect-clear">Clear</span>
+            <span id="alertPercent" class="detect-pct hud-mono">0%</span>
+          </div>
+          <div class="meter-track meter-track-wide">
             <div id="alertBar" class="meter-fill meter-alert" style="width: 0%"></div>
           </div>
         </div>
@@ -49,16 +98,16 @@
         <!-- Start / Title Overlay -->
         <section id="titleOverlay" class="overlay">
           <div class="overlay-card">
-            <p class="eyebrow">2D Stealth Environment</p>
+            <p class="eyebrow">Level 01 &middot; Sector 04</p>
             <h2 class="overlay-title">Shadow Disguise</h2>
             <p class="overlay-copy">
-              Slip between pools of darkness, activate your shadow disguise to evade
-              guard sightlines, and reach the extraction beacon.
+              Slip completely into dark shadow zones to vanish from patrolling guards,
+              collect optional intel nodes, and reach the extraction beacon.
             </p>
             <div class="controls-grid">
               <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</span><span>Move</span>
               <span><kbd>Shift</kbd></span><span>Sneak (quiet)</span>
-              <span><kbd>Space</kbd> / <kbd>E</kbd></span><span>Toggle disguise</span>
+              <span><kbd>Space</kbd> / <kbd>E</kbd></span><span>Toggle disguise cloak</span>
               <span><kbd>P</kbd> / <kbd>Esc</kbd></span><span>Pause</span>
               <span><kbd>R</kbd></span><span>Restart</span>
             </div>
@@ -71,6 +120,7 @@
           <div class="overlay-card overlay-compact">
             <p class="eyebrow">Paused</p>
             <h2 class="overlay-title">Standing By</h2>
+            <p id="pauseStats" class="end-stats"></p>
             <div class="overlay-actions">
               <button id="resumeBtn" class="btn-primary" type="button">Resume</button>
               <button id="pauseRestartBtn" class="btn-secondary" type="button">Restart</button>
@@ -93,18 +143,29 @@
       </div>
     </main>
 
+    <!-- Bottom Tactical Strip: Disguise Energy + Legend + Controls -->
     <footer class="bottom-bar">
+      <div class="disguise-module">
+        <span class="hud-label">Disguise Cloak</span>
+        <div class="meter-track">
+          <div id="disguiseBar" class="meter-fill meter-disguise" style="width: 100%"></div>
+        </div>
+        <span id="disguisePercent" class="disguise-pct hud-mono">100%</span>
+      </div>
+
       <div class="legend">
         <span class="legend-item"><i class="swatch swatch-player"></i>Agent</span>
         <span class="legend-item"><i class="swatch swatch-shadow"></i>Safe Shadow</span>
         <span class="legend-item"><i class="swatch swatch-light"></i>Lit Zone</span>
+        <span class="legend-item"><i class="swatch swatch-intel"></i>Intel</span>
         <span class="legend-item"><i class="swatch swatch-obstacle"></i>Cover</span>
-        <span class="legend-item"><i class="swatch swatch-guard"></i>Vision Sweep</span>
-        <span class="legend-item"><i class="swatch swatch-danger"></i>Danger Cone</span>
-        <span class="legend-item"><i class="swatch swatch-goal"></i>Extraction</span>
+        <span class="legend-item"><i class="swatch swatch-guard"></i>Vision</span>
+        <span class="legend-item"><i class="swatch swatch-danger"></i>Danger</span>
+        <span class="legend-item"><i class="swatch swatch-goal"></i>Exfil</span>
       </div>
+
       <div class="hint">
-        Move: <kbd>WASD</kbd> / Arrows &middot; Sneak: <kbd>Shift</kbd> &middot; Disguise: <kbd>Space</kbd>
+        <kbd>WASD</kbd> / Arrows &middot; <kbd>Shift</kbd> &middot; <kbd>Space</kbd>
       </div>
     </footer>
   </div>

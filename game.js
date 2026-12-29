@@ -1,8 +1,7 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 8: Collision & Interaction System
-   Pure HTML5 Canvas 2D stealth game with unified solid collision between
-   player, walls, obstacles, and patrolling enemies, plus authoritative
-   post-collision shadow-zone and lighting evaluation.
+   Shadow Disguise — Phase 9: Professional Stealth HUD & Telemetry
+   Pure HTML5 Canvas 2D stealth game with live Score, Mission Timer, Level
+   indicator, Intel pickups, SVG Visibility Status, and tiered Detection HUD.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -99,8 +98,15 @@
   // ------------------------------------------------------------------------
   function createLevel() {
     return {
+      number: 1,
+      sector: "SEC-04",
       spawn: { x: 84, y: 512 },
       extraction: { x: 876, y: 92, radius: 26 },
+      intelNodes: [
+        { id: "I-1", x: 148, y: 128, collected: false, pulse: 0 },
+        { id: "I-2", x: 480, y: 240, collected: false, pulse: 2.1 },
+        { id: "I-3", x: 842, y: 336, collected: false, pulse: 4.2 },
+      ],
       walls: [
         // Outer perimeter walls
         { x: 0, y: 0, w: 960, h: 24 },
@@ -238,6 +244,14 @@
   // ------------------------------------------------------------------------
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
+  }
+
+  function formatTime(seconds) {
+    const total = Math.max(0, seconds);
+    const mins = Math.floor(total / 60);
+    const secs = Math.floor(total % 60);
+    const tenths = Math.floor((total - Math.floor(total)) * 10);
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${tenths}`;
   }
 
   function lerp(a, b, t) {
@@ -859,11 +873,22 @@
       this.ctx = this.canvas.getContext("2d");
 
       this.ui = {
+        levelBadge: document.getElementById("levelBadge"),
+        sectorName: document.getElementById("sectorName"),
+        scoreValue: document.getElementById("scoreValue"),
+        timerValue: document.getElementById("timerValue"),
+        intelValue: document.getElementById("intelValue"),
+        intelPips: document.getElementById("intelPips"),
+        visIcon: document.getElementById("visIcon"),
         statusBadge: document.getElementById("statusBadge"),
+        detectionText: document.getElementById("detectionText"),
+        alertPercent: document.getElementById("alertPercent"),
         disguiseBar: document.getElementById("disguiseBar"),
+        disguisePercent: document.getElementById("disguisePercent"),
         alertBar: document.getElementById("alertBar"),
         titleOverlay: document.getElementById("titleOverlay"),
         pauseOverlay: document.getElementById("pauseOverlay"),
+        pauseStats: document.getElementById("pauseStats"),
         endOverlay: document.getElementById("endOverlay"),
         endEyebrow: document.getElementById("endEyebrow"),
         endTitle: document.getElementById("endTitle"),
@@ -897,8 +922,14 @@
       this.updatePlayerLighting(0, true);
       this.dustMotes = createDustMotes(28);
       this.ripples = [];
+      this.floatingTexts = [];
+      this.score = 0;
+      this.scoreFlash = 0;
+      this.intelCollected = 0;
       this.alertLevel = 0;
+      this.peakAlert = 0;
       this.elapsedTime = 0;
+      this.lastBonusBreakdown = "";
       this.globalTime = 0;
       this.shakeTime = 0;
       this.shakeStrength = 0;
@@ -970,8 +1001,14 @@
       this.updateSpotlights();
       this.updatePlayerLighting(0, true);
       this.ripples = [];
+      this.floatingTexts = [];
+      this.score = 0;
+      this.scoreFlash = 0;
+      this.intelCollected = 0;
       this.alertLevel = 0;
+      this.peakAlert = 0;
       this.elapsedTime = 0;
+      this.lastBonusBreakdown = "";
       this.shakeTime = 0;
       this.shakeStrength = 0;
     }
@@ -1231,6 +1268,19 @@
           this.ripples.splice(i, 1);
         }
       }
+
+      for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = this.floatingTexts[i];
+        ft.age += dt;
+        ft.y += ft.vy * dt;
+        if (ft.age >= ft.maxAge) {
+          this.floatingTexts.splice(i, 1);
+        }
+      }
+
+      if (this.scoreFlash > 0) {
+        this.scoreFlash = Math.max(0, this.scoreFlash - dt);
+      }
     }
 
     triggerShake(strength, duration) {
@@ -1267,7 +1317,47 @@
       // 7. Run guard vision & detection against final coordinates and visibility
       this.updateGuardVision(dt);
       this.updateDetection(dt);
+      this.checkIntelPickups();
       this.checkExtraction();
+    }
+
+    addScore(points, x, y, label = null) {
+      this.score += points;
+      this.scoreFlash = 0.45;
+      if (typeof x === "number" && typeof y === "number") {
+        this.floatingTexts.push({
+          x,
+          y,
+          vy: -26,
+          text: label || `+${points}`,
+          color: "#67e8f9",
+          age: 0,
+          maxAge: 0.95,
+        });
+      }
+    }
+
+    checkIntelPickups() {
+      const p = this.player;
+      for (let i = 0; i < this.level.intelNodes.length; i++) {
+        const node = this.level.intelNodes[i];
+        if (node.collected) continue;
+
+        const dist = Math.hypot(p.x - node.x, p.y - node.y);
+        if (dist <= p.radius + 14) {
+          node.collected = true;
+          this.intelCollected += 1;
+          this.addScore(250, node.x, node.y - 10, "+250 INTEL");
+          this.ripples.push({
+            x: node.x,
+            y: node.y,
+            age: 0,
+            maxAge: 0.5,
+            maxRadius: 36,
+            color: "56, 189, 248",
+          });
+        }
+      }
     }
 
     resolveAllPlayerCollisions() {
@@ -1599,6 +1689,10 @@
         );
       }
 
+      if (this.alertLevel > this.peakAlert) {
+        this.peakAlert = this.alertLevel;
+      }
+
       if (this.alertLevel >= DETECTION_CONFIG.CAUGHT_THRESHOLD) {
         this.state = GAME_STATE.CAUGHT;
       }
@@ -1608,6 +1702,17 @@
       const goal = this.level.extraction;
       const dist = Math.hypot(this.player.x - goal.x, this.player.y - goal.y);
       if (dist <= goal.radius + this.player.radius * 0.5) {
+        const extractBonus = 500;
+        const timeBonus = Math.max(0, Math.round((90 - this.elapsedTime) * 4));
+        const ghostBonus =
+          this.peakAlert === 0 ? 300 : this.peakAlert < 30 ? 150 : 0;
+        this.addScore(extractBonus + timeBonus + ghostBonus, goal.x, goal.y - 16, "EXTRACTED!");
+        this.lastBonusBreakdown =
+          ghostBonus === 300
+            ? "Ghost Rating (0% Peak Alert)"
+            : ghostBonus === 150
+            ? "Shadow Rating (<30% Peak Alert)"
+            : "Detected Briefly";
         this.state = GAME_STATE.VICTORY;
       }
     }
@@ -1616,59 +1721,124 @@
     // HUD / Overlay Synchronization
     // ----------------------------------------------------------------------
     syncUI() {
-      this.ui.disguiseBar.style.width = `${Math.round(this.player.disguiseEnergy)}%`;
-      this.ui.alertBar.style.width = `${Math.round(this.alertLevel)}%`;
+      const lvlStr = `LVL ${String(this.level.number).padStart(2, "0")}`;
+      this.ui.levelBadge.textContent = lvlStr;
+      this.ui.sectorName.textContent = this.level.sector;
 
+      this.ui.scoreValue.textContent = String(this.score).padStart(4, "0");
+      this.ui.scoreValue.classList.toggle("score-pop", this.scoreFlash > 0);
+      this.ui.timerValue.textContent = formatTime(this.elapsedTime);
+
+      const totalIntel = this.level.intelNodes.length;
+      this.ui.intelValue.textContent = `${this.intelCollected}/${totalIntel}`;
+      const pipEls = this.ui.intelPips.children;
+      for (let i = 0; i < pipEls.length; i++) {
+        pipEls[i].classList.toggle("collected", i < this.intelCollected);
+      }
+
+      const disguisePct = Math.round(this.player.disguiseEnergy);
+      this.ui.disguiseBar.style.width = `${disguisePct}%`;
+      this.ui.disguisePercent.textContent = `${disguisePct}%`;
+
+      const alertPct = Math.round(this.alertLevel);
+      this.ui.alertBar.style.width = `${alertPct}%`;
+      this.ui.alertPercent.textContent = `${alertPct}%`;
+
+      // Detection status tier
+      const detText = this.ui.detectionText;
+      const detBar = this.ui.alertBar;
+      detText.className = "detect-state";
+      detBar.className = "meter-fill meter-alert";
+      if (this.state === GAME_STATE.CAUGHT || alertPct >= 100) {
+        detText.textContent = "Spotted";
+        detText.classList.add("detect-spotted");
+        detBar.classList.add("lvl-spotted");
+      } else if (alertPct >= 60) {
+        detText.textContent = "Alert";
+        detText.classList.add("detect-alert");
+        detBar.classList.add("lvl-alert");
+      } else if (alertPct >= 10) {
+        detText.textContent = "Caution";
+        detText.classList.add("detect-caution");
+        detBar.classList.add("lvl-caution");
+      } else {
+        detText.textContent = "Clear";
+        detText.classList.add("detect-clear");
+      }
+
+      // Visibility badge & SVG eye icon
       const badge = this.ui.statusBadge;
+      const icon = this.ui.visIcon;
       badge.className = "status-badge";
+      icon.className = "vis-icon";
 
       if (this.state === GAME_STATE.TITLE) {
         badge.textContent = "Standby";
         badge.classList.add("status-hidden");
+        icon.classList.add("vis-hidden");
       } else if (this.state === GAME_STATE.CAUGHT) {
         badge.textContent = "Detected";
         badge.classList.add("status-detected");
+        icon.classList.add("vis-alert");
       } else if (this.state === GAME_STATE.VICTORY) {
         badge.textContent = "Extracted";
         badge.classList.add("status-disguised");
+        icon.classList.add("vis-disguised");
       } else if (this.alertLevel >= DETECTION_CONFIG.ALERT_THRESHOLD) {
         badge.textContent = "Alert!";
         badge.classList.add("status-alert");
+        icon.classList.add("vis-alert");
       } else if (this.player.inLight) {
         badge.textContent = "In Light";
         badge.classList.add("status-lit");
+        icon.classList.add("vis-lit");
       } else if (this.player.disguised) {
         badge.textContent = "Disguised";
         badge.classList.add("status-disguised");
+        icon.classList.add("vis-disguised");
       } else if (this.player.hidden) {
         badge.textContent = "Hidden";
         badge.classList.add("status-hidden");
+        icon.classList.add("vis-hidden");
       } else if (this.player.partialShadow) {
         badge.textContent = "Partial";
         badge.classList.add("status-partial");
+        icon.classList.add("vis-partial");
       } else {
         badge.textContent = "Visible";
         badge.classList.add("status-exposed");
+        icon.classList.add("vis-exposed");
       }
 
       this.setOverlayVisibility(this.ui.titleOverlay, this.state === GAME_STATE.TITLE);
       this.setOverlayVisibility(this.ui.pauseOverlay, this.state === GAME_STATE.PAUSED);
 
+      if (this.state === GAME_STATE.PAUSED) {
+        this.ui.pauseStats.textContent =
+          `${lvlStr} (${this.level.sector})  |  Score: ${this.score}\n` +
+          `Time: ${formatTime(this.elapsedTime)}  |  Intel: ${this.intelCollected}/${totalIntel}`;
+      }
+
       const isEnd = this.state === GAME_STATE.CAUGHT || this.state === GAME_STATE.VICTORY;
       this.setOverlayVisibility(this.ui.endOverlay, isEnd);
 
       if (this.state === GAME_STATE.CAUGHT) {
-        this.ui.endEyebrow.textContent = "Compromised";
+        this.ui.endEyebrow.textContent = `${lvlStr} · Compromised`;
         this.ui.endTitle.textContent = "Spotted";
         this.ui.endCopy.textContent =
           "A guard locked onto your silhouette before you could slip away.";
-        this.ui.endStats.textContent = `Time survived: ${this.elapsedTime.toFixed(1)}s`;
+        this.ui.endStats.textContent =
+          `Score: ${this.score}  |  Intel: ${this.intelCollected}/${totalIntel}\n` +
+          `Time survived: ${formatTime(this.elapsedTime)}  |  Peak alert: ${Math.round(this.peakAlert)}%`;
       } else if (this.state === GAME_STATE.VICTORY) {
-        this.ui.endEyebrow.textContent = "Mission Complete";
+        this.ui.endEyebrow.textContent = `${lvlStr} · Mission Complete`;
         this.ui.endTitle.textContent = "Extracted";
         this.ui.endCopy.textContent =
           "Clean entry, clean exit. The compound never knew you were there.";
-        this.ui.endStats.textContent = `Clear time: ${this.elapsedTime.toFixed(1)}s  |  Peak alert: ${Math.round(this.alertLevel)}%`;
+        this.ui.endStats.textContent =
+          `Final Score: ${this.score}  |  Intel: ${this.intelCollected}/${totalIntel}\n` +
+          `Clear Time: ${formatTime(this.elapsedTime)}  |  Peak Alert: ${Math.round(this.peakAlert)}%\n` +
+          `${this.lastBonusBreakdown}`;
       }
 
       this.ui.pauseBtn.disabled =
@@ -1730,8 +1900,9 @@
       this.renderLightmap();
       ctx.drawImage(this.lightmapCanvas, 0, 0);
 
-      // 11. Subtle glowing zone borders, lamp fixtures & crisp vision cone outlines above darkness
+      // 11. Subtle glowing zone borders, lamp fixtures, intel pickups & vision cone outlines
       this.drawShadowZoneMarkers(ctx);
+      this.drawIntelNodes(ctx);
       this.drawVisionConeOverlays(ctx);
       this.drawLightFixtures(ctx);
 
@@ -1739,8 +1910,9 @@
       this.drawGuards(ctx);
       this.drawPlayer(ctx);
 
-      // 13. Diagonal moonlight beams & drifting dust motes
+      // 13. Diagonal moonlight beams, floating popups & drifting dust motes
       this.drawMoonBeams(ctx);
+      this.drawFloatingTexts(ctx);
       this.drawDustMotes(ctx);
 
       // 14. Moody stealth vignette & alert edge pulse
@@ -2736,6 +2908,72 @@
         }
         ctx.closePath();
         ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    drawIntelNodes(ctx) {
+      for (let i = 0; i < this.level.intelNodes.length; i++) {
+        const node = this.level.intelNodes[i];
+        if (node.collected) continue;
+
+        const bob = Math.sin(this.globalTime * 3.6 + node.pulse) * 2.5;
+        const glowR = 18 + Math.sin(this.globalTime * 3 + node.pulse) * 4;
+
+        ctx.save();
+        ctx.translate(node.x, node.y + bob);
+
+        // Soft cyan aura
+        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, glowR);
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.45)");
+        grad.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating outer diamond ring
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.72)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(10, 0);
+        ctx.lineTo(0, 10);
+        ctx.lineTo(-10, 0);
+        ctx.closePath();
+        ctx.stroke();
+
+        // Glowing core chip
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.moveTo(0, -5.5);
+        ctx.lineTo(5.5, 0);
+        ctx.lineTo(0, 5.5);
+        ctx.lineTo(-5.5, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.font = "700 8px 'Cascadia Code', Consolas, monospace";
+        ctx.fillStyle = "rgba(186, 230, 253, 0.85)";
+        ctx.textAlign = "center";
+        ctx.fillText("INTEL", 0, 21);
+
+        ctx.restore();
+      }
+    }
+
+    drawFloatingTexts(ctx) {
+      ctx.save();
+      ctx.font = "700 11px 'Cascadia Code', Consolas, monospace";
+      ctx.textAlign = "center";
+      for (let i = 0; i < this.floatingTexts.length; i++) {
+        const ft = this.floatingTexts[i];
+        const alpha = 1 - ft.age / ft.maxAge;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.fillStyle = "#060a14";
+        ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
       }
       ctx.restore();
     }

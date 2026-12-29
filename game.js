@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 18: Level 4 Final Escape Mission (OMEGA-CORE)
+   Shadow Disguise — Phase 19: Level-Specific Countdown System
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -203,6 +203,7 @@
       return {
         number: 3,
         sector: "NEXUS-12",
+        timeLimit: 90,
         spawn: { x: 84, y: 506 },
         extraction: { x: 876, y: 92, radius: 26 },
         intelNodes: [
@@ -295,6 +296,7 @@
       return {
         number: 2,
         sector: "VAULT-09",
+        timeLimit: 110,
         spawn: { x: 84, y: 92 },
         extraction: { x: 876, y: 506, radius: 26 },
         intelNodes: [
@@ -2153,12 +2155,19 @@
 
       this.ui.scoreValue.textContent = String(this.score).padStart(4, "0");
       this.ui.scoreValue.classList.toggle("score-pop", this.scoreFlash > 0);
+      const remaining = this.level.timeLimit
+        ? Math.max(0, this.level.timeLimit - this.elapsedTime)
+        : null;
       this.ui.timerValue.textContent =
         this.currentLevel === 1
           ? "PRACTICE"
-          : this.level.timeLimit
-          ? formatTime(Math.max(0, this.level.timeLimit - this.elapsedTime))
+          : remaining !== null
+          ? formatTime(remaining)
           : formatTime(this.elapsedTime);
+      this.ui.timerValue.classList.toggle(
+        "timer-low",
+        remaining !== null && remaining <= 15 && this.state === GAME_STATE.PLAYING
+      );
 
       // Interactive Level 1 Tutorial Banner
       const showTutorial =

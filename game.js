@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 15: Detection Countdown & Shadow Escape
+   Shadow Disguise — Phase 16: Level 3 Dynamic Shifting Environment
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -28,7 +28,7 @@
     VICTORY: "victory",
   };
 
-  const TOTAL_LEVELS = 2;
+  const TOTAL_LEVELS = 3;
 
   const PLAYER_CONFIG = {
     RADIUS: 14,
@@ -101,6 +101,98 @@
   // 2. Level Layout (Walls, Obstacles, Shadow Zones, Lighting, Guards)
   // ------------------------------------------------------------------------
   function createLevel(levelNumber = 1) {
+    if (levelNumber === 3) {
+      return {
+        number: 3,
+        sector: "NEXUS-12",
+        spawn: { x: 84, y: 506 },
+        extraction: { x: 876, y: 92, radius: 26 },
+        intelNodes: [
+          { id: "I-1", x: 160, y: 120, collected: false, pulse: 0.3 },
+          { id: "I-2", x: 480, y: 300, collected: false, pulse: 2.2 },
+          { id: "I-3", x: 820, y: 470, collected: false, pulse: 4.1 },
+        ],
+        walls: [
+          { x: 0, y: 0, w: 960, h: 24 },
+          { x: 0, y: 576, w: 960, h: 24 },
+          { x: 0, y: 0, w: 24, h: 600 },
+          { x: 936, y: 0, w: 24, h: 600 },
+          // Shifting security walls
+          { x: 250, y: 140, w: 36, h: 150, baseX: 250, baseY: 140, moveX: 0, moveY: 95, moveSpeed: 0.75, phase: 0.0 },
+          { x: 460, y: 360, w: 140, h: 34, baseX: 460, baseY: 360, moveX: 90, moveY: 0, moveSpeed: 0.85, phase: 1.4 },
+          { x: 670, y: 150, w: 36, h: 160, baseX: 670, baseY: 150, moveX: 0, moveY: 100, moveSpeed: 0.7, phase: 2.6 },
+        ],
+        obstacles: [
+          // Moving tactical cover platforms
+          { x: 140, y: 350, w: 54, h: 40, type: "crate", baseX: 140, baseY: 350, moveX: 55, moveY: 0, moveSpeed: 0.9, phase: 0.5 },
+          { x: 450, y: 170, w: 60, h: 34, type: "console", baseX: 450, baseY: 170, moveX: 0, moveY: 65, moveSpeed: 0.8, phase: 1.9 },
+          { x: 750, y: 360, w: 48, h: 48, type: "pillar", baseX: 750, baseY: 360, moveX: 50, moveY: 0, moveSpeed: 0.85, phase: 3.1 },
+        ],
+        shadowZones: [
+          // Fixed entry & exit-adjacent anchor shadows + changing/drifting shadow zones
+          { x: 42, y: 440, w: 96, h: 106 },
+          { x: 145, y: 210, w: 86, h: 80, baseX: 145, baseY: 210, moveX: 0, moveY: 70, moveSpeed: 0.65, phase: 0.4 },
+          { x: 340, y: 440, w: 92, h: 80, baseX: 340, baseY: 440, moveX: 65, moveY: 0, moveSpeed: 0.7, phase: 1.7 },
+          { x: 350, y: 75, w: 90, h: 78, baseX: 350, baseY: 75, moveX: 70, moveY: 0, moveSpeed: 0.68, phase: 2.9 },
+          { x: 560, y: 245, w: 88, h: 82, baseX: 560, baseY: 245, moveX: 0, moveY: 75, moveSpeed: 0.72, phase: 1.1 },
+          { x: 755, y: 210, w: 86, h: 82, baseX: 755, baseY: 210, moveX: 45, moveY: 0, moveSpeed: 0.75, phase: 3.6 },
+        ],
+        lamps: [
+          { x: 200, y: 90, radius: 130, tint: "251, 191, 36", intensity: 0.22, flicker: 0.1, phase: 0.2 },
+          {
+            x: 420, y: 280, baseX: 420, baseY: 280, moveX: 95, moveY: 0, moveSpeed: 0.9,
+            radius: 135, tint: "186, 230, 253", intensity: 0.22, flicker: 0.06, phase: 1.3,
+          },
+          {
+            x: 780, y: 440, baseX: 780, baseY: 440, moveX: 0, moveY: 90, moveSpeed: 0.85,
+            radius: 130, tint: "245, 158, 11", intensity: 0.22, flicker: 0.1, phase: 2.7,
+          },
+        ],
+        spotlights: [
+          {
+            x: 330, y: 30, baseAngle: Math.PI * 0.5, sweepArc: Math.PI * 0.3,
+            sweepSpeed: 0.9, range: 230, fov: Math.PI / 5, tint: "253, 230, 138",
+            phase: 0.5, angle: Math.PI * 0.5, polygon: [],
+          },
+          {
+            x: 720, y: 40, baseAngle: Math.PI * 0.35, sweepArc: Math.PI * 0.28,
+            sweepSpeed: 0.95, range: 245, fov: Math.PI / 5.2, tint: "186, 230, 253",
+            phase: 2.1, angle: Math.PI * 0.35, polygon: [],
+          },
+        ],
+        moonBeams: [
+          { points: [{ x: 120, y: 24 }, { x: 240, y: 24 }, { x: 320, y: 180 }, { x: 180, y: 180 }], alpha: 0.05 },
+          { points: [{ x: 640, y: 24 }, { x: 760, y: 24 }, { x: 850, y: 200 }, { x: 710, y: 200 }], alpha: 0.05 },
+        ],
+        floorLabels: [
+          { text: "NEXUS-12", x: 480, y: 48, size: 11 },
+          { text: "SHIFTING ZONE", x: 480, y: 556, size: 10 },
+        ],
+        guards: [
+          {
+            id: "G-1",
+            waypoints: [{ x: 90, y: 90 }, { x: 90, y: 390 }, { x: 90, y: 90 }],
+            speed: 88, visionRange: 205, visionAngle: Math.PI / 3.1, waitTime: 0.6,
+          },
+          {
+            id: "G-2",
+            waypoints: [{ x: 330, y: 520 }, { x: 620, y: 520 }, { x: 330, y: 520 }],
+            speed: 96, visionRange: 215, visionAngle: Math.PI / 3.0, waitTime: 0.55,
+          },
+          {
+            id: "G-3",
+            waypoints: [{ x: 875, y: 180 }, { x: 875, y: 510 }, { x: 875, y: 180 }],
+            speed: 94, visionRange: 210, visionAngle: Math.PI / 3.0, waitTime: 0.6,
+          },
+          {
+            id: "G-4",
+            waypoints: [{ x: 540, y: 90 }, { x: 790, y: 90 }, { x: 540, y: 90 }],
+            speed: 92, visionRange: 200, visionAngle: Math.PI / 3.1, waitTime: 0.65,
+          },
+        ],
+      };
+    }
+
     if (levelNumber === 2) {
       return {
         number: 2,
@@ -1415,6 +1507,31 @@
       }
     }
 
+    updateDynamicLevel() {
+      const t = this.globalTime;
+      for (let i = 0; i < this.level.walls.length; i++) {
+        const w = this.level.walls[i];
+        if (w.moveSpeed) {
+          w.x = w.baseX + Math.sin(t * w.moveSpeed + (w.phase || 0)) * (w.moveX || 0);
+          w.y = w.baseY + Math.sin(t * w.moveSpeed + (w.phase || 0)) * (w.moveY || 0);
+        }
+      }
+      for (let i = 0; i < this.level.obstacles.length; i++) {
+        const o = this.level.obstacles[i];
+        if (o.moveSpeed) {
+          o.x = o.baseX + Math.sin(t * o.moveSpeed + (o.phase || 0)) * (o.moveX || 0);
+          o.y = o.baseY + Math.sin(t * o.moveSpeed + (o.phase || 0)) * (o.moveY || 0);
+        }
+      }
+      for (let i = 0; i < this.level.shadowZones.length; i++) {
+        const z = this.level.shadowZones[i];
+        if (z.moveSpeed) {
+          z.x = z.baseX + Math.sin(t * z.moveSpeed + (z.phase || 0)) * (z.moveX || 0);
+          z.y = z.baseY + Math.sin(t * z.moveSpeed + (z.phase || 0)) * (z.moveY || 0);
+        }
+      }
+    }
+
     triggerShake(strength, duration) {
       this.shakeStrength = Math.max(this.shakeStrength, strength);
       this.shakeTime = Math.max(this.shakeTime, duration);
@@ -1426,6 +1543,9 @@
         this.shakeTime = Math.max(0, this.shakeTime - dt);
         if (this.shakeTime === 0) this.shakeStrength = 0;
       }
+
+      // 0. Update shifting walls, moving platforms, and changing shadow zones
+      this.updateDynamicLevel();
 
       // 1. Move player and resolve walls, obstacles, enemies & bounds
       this.updatePlayer(dt);

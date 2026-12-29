@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 11: Level 1 Training Room Design
+   Shadow Disguise — Phase 12: Level 1 Interactive Tutorial
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -948,6 +948,9 @@
         nextLevelBtn: document.getElementById("nextLevelBtn"),
         pauseMenuBtn: document.getElementById("pauseMenuBtn"),
         endMenuBtn: document.getElementById("endMenuBtn"),
+        tutorialBanner: document.getElementById("tutorialBanner"),
+        tutorialStepTag: document.getElementById("tutorialStepTag"),
+        tutorialText: document.getElementById("tutorialText"),
       };
 
       this.input = new InputManager(this.canvas);
@@ -979,6 +982,8 @@
       this.peakAlert = 0;
       this.elapsedTime = 0;
       this.lastBonusBreakdown = "";
+      this.tutorialStep = 0;
+      this.tutorialMovedDist = 0;
       this.globalTime = 0;
       this.shakeTime = 0;
       this.shakeStrength = 0;
@@ -1063,6 +1068,8 @@
       this.peakAlert = 0;
       this.elapsedTime = 0;
       this.lastBonusBreakdown = "";
+      this.tutorialStep = 0;
+      this.tutorialMovedDist = 0;
       this.shakeTime = 0;
       this.shakeStrength = 0;
     }
@@ -1388,8 +1395,29 @@
       // 7. Run guard vision & detection against final coordinates and visibility
       this.updateGuardVision(dt);
       this.updateDetection(dt);
+      this.updateTutorial(dt);
       this.checkIntelPickups();
       this.checkExtraction();
+    }
+
+    updateTutorial(dt) {
+      if (this.currentLevel !== 1) return;
+      const p = this.player;
+
+      if (this.tutorialStep === 0) {
+        this.tutorialMovedDist += p.speed * dt;
+        if (this.tutorialMovedDist >= 45) {
+          this.tutorialStep = 1;
+        }
+      } else if (this.tutorialStep === 1) {
+        if (p.hidden) {
+          this.tutorialStep = 2;
+        }
+      } else if (this.tutorialStep === 2) {
+        if (!p.hidden) {
+          this.tutorialStep = 3;
+        }
+      }
     }
 
     addScore(points, x, y, label = null) {
@@ -1801,7 +1829,36 @@
 
       this.ui.scoreValue.textContent = String(this.score).padStart(4, "0");
       this.ui.scoreValue.classList.toggle("score-pop", this.scoreFlash > 0);
-      this.ui.timerValue.textContent = formatTime(this.elapsedTime);
+      this.ui.timerValue.textContent =
+        this.currentLevel === 1 ? "PRACTICE" : formatTime(this.elapsedTime);
+
+      // Interactive Level 1 Tutorial Banner
+      const showTutorial =
+        this.currentLevel === 1 && this.state === GAME_STATE.PLAYING;
+      this.ui.tutorialBanner.classList.toggle("hidden", !showTutorial);
+      if (showTutorial) {
+        const steps = [
+          {
+            tag: "STEP 1/4 · MOVEMENT",
+            text: "Use WASD or Arrow keys to move around. Hold Shift to sneak quietly.",
+          },
+          {
+            tag: "STEP 2/4 · SHADOW DISGUISE",
+            text: "Step completely inside a dark SHADOW zone to hide from guards.",
+          },
+          {
+            tag: "STEP 3/4 · VISIBILITY",
+            text: "Leave the shadow zone (or step into light) — notice you become VISIBLE!",
+          },
+          {
+            tag: "STEP 4/4 · EXTRACTION",
+            text: "Use shadows to slip past the guard and reach the glowing EXFIL exit.",
+          },
+        ];
+        const active = steps[Math.min(this.tutorialStep, steps.length - 1)];
+        this.ui.tutorialStepTag.textContent = active.tag;
+        this.ui.tutorialText.textContent = active.text;
+      }
 
       const totalIntel = this.level.intelNodes.length;
       this.ui.intelValue.textContent = `${this.intelCollected}/${totalIntel}`;

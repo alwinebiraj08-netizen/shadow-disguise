@@ -1,6 +1,8 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 1: Core Engine & Project Foundation
-   Pure HTML5 Canvas 2D stealth prototype with zero external dependencies.
+   Shadow Disguise — Phase 2: Game Screen Design & Atmospheric Stealth World
+   Pure HTML5 Canvas 2D stealth game with procedural concrete flooring,
+   2.5D architectural walls, cover obstacles, layered shadow zones,
+   moonlight shafts, ambient dust motes, and polished top-down characters.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -14,6 +16,7 @@
     WIDTH: 960,
     HEIGHT: 600,
     TILE: 48,
+    BORDER: 24,
   };
 
   const GAME_STATE = {
@@ -44,56 +47,110 @@
   };
 
   const COLORS = {
-    floorBase: "#141b28",
-    floorGrid: "rgba(148, 163, 184, 0.055)",
-    wallBody: "#1e2738",
-    wallTop: "#2c3850",
-    wallBorder: "#3a4a68",
-    wallShadow: "rgba(3, 6, 14, 0.55)",
-    shadowFill: "rgba(5, 8, 18, 0.72)",
+    floorBase: "#131926",
+    floorTileAlt: "#161d2c",
+    floorSeam: "rgba(5, 8, 15, 0.55)",
+    floorHighlight: "rgba(148, 163, 184, 0.04)",
+    wallFacade: "#131a27",
+    wallTop: "#28344b",
+    wallTopInner: "#32405c",
+    wallRim: "#4d6185",
+    wallSeam: "rgba(8, 12, 22, 0.48)",
+    wallShadow: "rgba(2, 5, 12, 0.56)",
+    shadowCore: "rgba(4, 7, 16, 0.78)",
+    shadowEdge: "rgba(10, 15, 32, 0.45)",
     shadowBorder: "rgba(99, 102, 241, 0.28)",
-    shadowActiveBorder: "rgba(129, 140, 248, 0.65)",
+    shadowActiveBorder: "rgba(129, 140, 248, 0.78)",
     goalCore: "#10b981",
-    goalGlow: "rgba(16, 185, 129, 0.25)",
-    playerNormal: "#38bdf8",
+    playerVisor: "#38bdf8",
     playerCoat: "#0f172a",
-    playerDisguised: "#475569",
     guardBody: "#d97706",
     guardAlert: "#ef4444",
-    guardGear: "#1f2937",
+    guardGear: "#1e293b",
   };
 
+  // Deterministic PRNG for procedural floor grain & wear (no flicker on resize)
+  function createRng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
   // ------------------------------------------------------------------------
-  // 2. Level Layout (Walls, Shadow Zones, Guards, Start & Extraction)
+  // 2. Level Layout (Walls, Obstacles, Shadow Zones, Lighting, Guards)
   // ------------------------------------------------------------------------
   function createLevel() {
     return {
-      spawn: { x: 88, y: 506 },
-      extraction: { x: 874, y: 98, radius: 26 },
+      spawn: { x: 84, y: 512 },
+      extraction: { x: 876, y: 92, radius: 26 },
       walls: [
-        // Outer perimeter
+        // Outer perimeter walls
         { x: 0, y: 0, w: 960, h: 24 },
         { x: 0, y: 576, w: 960, h: 24 },
         { x: 0, y: 0, w: 24, h: 600 },
         { x: 936, y: 0, w: 24, h: 600 },
 
-        // Interior architectural cover blocks
-        { x: 180, y: 390, w: 150, h: 36 },
-        { x: 180, y: 150, w: 42, h: 145 },
-        { x: 350, y: 150, w: 185, h: 38 },
-        { x: 420, y: 295, w: 120, h: 110 },
-        { x: 640, y: 110, w: 38, h: 170 },
-        { x: 640, y: 385, w: 165, h: 38 },
-        { x: 760, y: 215, w: 92, h: 38 },
+        // Interior architectural walls
+        { x: 180, y: 392, w: 148, h: 36 },
+        { x: 180, y: 150, w: 40, h: 142 },
+        { x: 350, y: 150, w: 182, h: 38 },
+        { x: 422, y: 298, w: 118, h: 106 },
+        { x: 642, y: 112, w: 36, h: 168 },
+        { x: 642, y: 386, w: 160, h: 36 },
+        { x: 762, y: 218, w: 86, h: 34 },
+      ],
+      obstacles: [
+        // Tactical cargo crates
+        { x: 64, y: 316, w: 46, h: 42, type: "crate" },
+        { x: 114, y: 332, w: 30, h: 28, type: "crate" },
+        { x: 28, y: 28, w: 40, h: 36, type: "crate" },
+        { x: 224, y: 534, w: 44, h: 32, type: "crate" },
+        { x: 722, y: 472, w: 46, h: 42, type: "crate" },
+        { x: 772, y: 486, w: 32, h: 28, type: "crate" },
+
+        // Reinforced concrete pillars
+        { x: 72, y: 180, w: 36, h: 36, type: "pillar" },
+        { x: 266, y: 314, w: 34, h: 34, type: "pillar" },
+        { x: 800, y: 122, w: 32, h: 32, type: "pillar" },
+
+        // Server racks / security consoles
+        { x: 224, y: 162, w: 24, h: 52, type: "console" },
+        { x: 378, y: 190, w: 58, h: 20, type: "console" },
+        { x: 446, y: 432, w: 72, h: 26, type: "console" },
+        { x: 682, y: 298, w: 26, h: 58, type: "console" },
       ],
       shadowZones: [
-        { x: 44, y: 430, w: 116, h: 124 },
-        { x: 240, y: 206, w: 130, h: 98 },
-        { x: 212, y: 446, w: 146, h: 100 },
-        { x: 430, y: 428, w: 140, h: 114 },
-        { x: 560, y: 46, w: 66, h: 140 },
-        { x: 696, y: 440, w: 150, h: 110 },
-        { x: 696, y: 274, w: 122, h: 92 },
+        { x: 40, y: 428, w: 122, h: 126 },
+        { x: 38, y: 228, w: 128, h: 78 },
+        { x: 210, y: 438, w: 146, h: 90 },
+        { x: 230, y: 224, w: 132, h: 84 },
+        { x: 424, y: 462, w: 132, h: 96 },
+        { x: 556, y: 42, w: 72, h: 142 },
+        { x: 718, y: 274, w: 118, h: 94 },
+        { x: 696, y: 432, w: 148, h: 118 },
+      ],
+      // Warm security lamps / moonlight sconces for atmospheric contrast
+      lamps: [
+        { x: 152, y: 92, radius: 135, color: "rgba(251, 191, 36, 0.085)", flicker: 0.14, phase: 0.0 },
+        { x: 392, y: 248, radius: 120, color: "rgba(245, 158, 11, 0.07)", flicker: 0.12, phase: 1.7 },
+        { x: 596, y: 390, radius: 130, color: "rgba(251, 191, 36, 0.075)", flicker: 0.1, phase: 3.1 },
+        { x: 758, y: 110, radius: 125, color: "rgba(56, 189, 248, 0.08)", flicker: 0.06, phase: 2.3 },
+        { x: 874, y: 465, radius: 120, color: "rgba(245, 158, 11, 0.07)", flicker: 0.16, phase: 4.5 },
+      ],
+      // Diagonal moonlight shafts cast from high exterior skylights
+      moonBeams: [
+        { points: [{ x: 110, y: 24 }, { x: 255, y: 24 }, { x: 375, y: 215 }, { x: 205, y: 215 }], alpha: 0.055 },
+        { points: [{ x: 430, y: 24 }, { x: 545, y: 24 }, { x: 660, y: 210 }, { x: 525, y: 210 }], alpha: 0.05 },
+        { points: [{ x: 24, y: 260 }, { x: 24, y: 350 }, { x: 210, y: 495 }, { x: 115, y: 495 }], alpha: 0.038 },
+      ],
+      floorLabels: [
+        { text: "ENTRY", x: 102, y: 556, size: 10 },
+        { text: "SEC-04", x: 332, y: 116, size: 11 },
+        { text: "WEST BAY", x: 106, y: 382, size: 9 },
+        { text: "SERVER CORE", x: 481, y: 286, size: 9 },
+        { text: "STORAGE B", x: 752, y: 548, size: 9 },
       ],
       guards: [
         {
@@ -113,8 +170,8 @@
         {
           id: "G-2",
           waypoints: [
-            { x: 385, y: 505 },
-            { x: 600, y: 505 },
+            { x: 385, y: 512 },
+            { x: 600, y: 512 },
             { x: 600, y: 240 },
             { x: 385, y: 240 },
           ],
@@ -155,9 +212,9 @@
     return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   }
 
-  function resolveCircleWallCollisions(entity, walls) {
-    for (let i = 0; i < walls.length; i++) {
-      const w = walls[i];
+  function resolveCircleRectCollisions(entity, rects) {
+    for (let i = 0; i < rects.length; i++) {
+      const w = rects[i];
       const closestX = clamp(entity.x, w.x, w.x + w.w);
       const closestY = clamp(entity.y, w.y, w.y + w.h);
       const dx = entity.x - closestX;
@@ -171,7 +228,6 @@
           entity.x += (dx / dist) * overlap;
           entity.y += (dy / dist) * overlap;
         } else {
-          // Fallback push out if center is inside rect
           const leftPen = entity.x - w.x;
           const rightPen = w.x + w.w - entity.x;
           const topPen = entity.y - w.y;
@@ -202,7 +258,6 @@
     return current + Math.sign(diff) * maxStep;
   }
 
-  // Ray-AABB intersection returning distance t in [0, maxDist]
   function castRayAgainstRect(ox, oy, dx, dy, maxDist, r) {
     const invDx = dx !== 0 ? 1 / dx : Infinity;
     const invDy = dy !== 0 ? 1 / dy : Infinity;
@@ -219,27 +274,27 @@
     return tmin >= 0 ? tmin : maxDist;
   }
 
-  function castRay(ox, oy, angle, maxDist, walls) {
+  function castRay(ox, oy, angle, maxDist, occluders) {
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     let closest = maxDist;
 
-    for (let i = 0; i < walls.length; i++) {
-      const hit = castRayAgainstRect(ox, oy, dx, dy, closest, walls[i]);
+    for (let i = 0; i < occluders.length; i++) {
+      const hit = castRayAgainstRect(ox, oy, dx, dy, closest, occluders[i]);
       if (hit < closest) closest = hit;
     }
 
     return closest;
   }
 
-  function hasLineOfSight(ax, ay, bx, by, walls) {
+  function hasLineOfSight(ax, ay, bx, by, occluders) {
     const dx = bx - ax;
     const dy = by - ay;
     const dist = Math.hypot(dx, dy);
     if (dist < 1) return true;
 
     const angle = Math.atan2(dy, dx);
-    const hitDist = castRay(ax, ay, angle, dist, walls);
+    const hitDist = castRay(ax, ay, angle, dist, occluders);
     return hitDist >= dist - 2;
   }
 
@@ -318,7 +373,7 @@
   }
 
   // ------------------------------------------------------------------------
-  // 5. Entities & Simulation Helpers
+  // 5. Entities & Ambient Particles
   // ------------------------------------------------------------------------
   function createPlayer(spawn) {
     return {
@@ -331,12 +386,14 @@
       disguised: false,
       disguiseEnergy: 100,
       moving: false,
+      stridePhase: 0,
       pulse: 0,
+      stepTimer: 0,
     };
   }
 
   function createGuards(defs) {
-    return defs.map((def) => {
+    return defs.map((def, idx) => {
       const start = def.waypoints[0];
       const next = def.waypoints[1] || start;
       return {
@@ -354,19 +411,187 @@
         waitTimer: 0,
         seesPlayer: false,
         suspicion: 0,
+        stridePhase: idx * 2.1,
       };
     });
   }
 
+  function createDustMotes(count) {
+    const rng = createRng(90421);
+    const motes = [];
+    for (let i = 0; i < count; i++) {
+      motes.push({
+        x: WORLD.BORDER + rng() * (WORLD.WIDTH - WORLD.BORDER * 2),
+        y: WORLD.BORDER + rng() * (WORLD.HEIGHT - WORLD.BORDER * 2),
+        vx: 4 + rng() * 8,
+        vy: 1.5 + rng() * 5,
+        size: 0.9 + rng() * 1.4,
+        alpha: 0.14 + rng() * 0.24,
+        phase: rng() * Math.PI * 2,
+      });
+    }
+    return motes;
+  }
+
   // ------------------------------------------------------------------------
-  // 6. Main Game Controller
+  // 6. Procedural Floor Cache (Pre-rendered Offscreen Canvas)
+  // ------------------------------------------------------------------------
+  function buildFloorCanvas(level) {
+    const off = document.createElement("canvas");
+    off.width = WORLD.WIDTH;
+    off.height = WORLD.HEIGHT;
+    const ctx = off.getContext("2d");
+    const rng = createRng(133742);
+
+    // Base dark slate concrete fill
+    ctx.fillStyle = COLORS.floorBase;
+    ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+
+    // Individual concrete slabs with subtle tonal variation & bevels
+    const size = WORLD.TILE;
+    for (let y = 0; y < WORLD.HEIGHT; y += size) {
+      for (let x = 0; x < WORLD.WIDTH; x += size) {
+        const checker = ((x / size) + (y / size)) % 2 === 0;
+        const tone = (rng() - 0.5) * 6;
+        const r = Math.round((checker ? 19 : 22) + tone);
+        const g = Math.round((checker ? 25 : 29) + tone);
+        const b = Math.round((checker ? 38 : 44) + tone * 1.2);
+        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        ctx.fillRect(x, y, size, size);
+
+        // Subtle north-west inner rim highlight on each slab
+        ctx.fillStyle = "rgba(255, 255, 255, 0.018)";
+        ctx.fillRect(x + 1, y + 1, size - 2, 1);
+        ctx.fillRect(x + 1, y + 1, 1, size - 2);
+
+        // Recessed mortar seam
+        ctx.strokeStyle = COLORS.floorSeam;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+
+        // Occasional subtle surface scuff / hairline crack
+        if (rng() < 0.16) {
+          const sx = x + 6 + rng() * (size - 12);
+          const sy = y + 6 + rng() * (size - 12);
+          ctx.strokeStyle = "rgba(5, 8, 15, 0.35)";
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + (rng() - 0.5) * 18, sy + (rng() - 0.5) * 16);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Fine concrete speckle noise for tactile stealth-game grain
+    for (let i = 0; i < 1600; i++) {
+      const px = rng() * WORLD.WIDTH;
+      const py = rng() * WORLD.HEIGHT;
+      const bright = rng() > 0.55;
+      ctx.fillStyle = bright
+        ? `rgba(203, 213, 225, ${0.018 + rng() * 0.025})`
+        : `rgba(2, 6, 14, ${0.06 + rng() * 0.08})`;
+      ctx.fillRect(px, py, 1.5, 1.5);
+    }
+
+    // Subtle floor drainage grates for grounded facility realism
+    const grates = [
+      { x: 344, y: 492, w: 28, h: 48 },
+      { x: 582, y: 120, w: 24, h: 42 },
+      { x: 892, y: 316, w: 22, h: 52 },
+    ];
+    for (const gr of grates) {
+      ctx.fillStyle = "#090d16";
+      ctx.fillRect(gr.x, gr.y, gr.w, gr.h);
+      ctx.strokeStyle = "#263248";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(gr.x + 0.5, gr.y + 0.5, gr.w - 1, gr.h - 1);
+      ctx.fillStyle = "#1b2435";
+      for (let sy = gr.y + 4; sy < gr.y + gr.h - 3; sy += 6) {
+        ctx.fillRect(gr.x + 3, sy, gr.w - 6, 2);
+      }
+    }
+
+    // Painted floor cables / conduit line running near central server core
+    ctx.save();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(481, 404);
+    ctx.lineTo(481, 434);
+    ctx.moveTo(678, 326);
+    ctx.lineTo(684, 326);
+    ctx.moveTo(220, 188);
+    ctx.lineTo(226, 188);
+    ctx.stroke();
+
+    // Subtle dashed tactical guide line hinting flow toward extraction
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 10]);
+    ctx.beginPath();
+    ctx.moveTo(148, 496);
+    ctx.lineTo(368, 496);
+    ctx.lineTo(368, 242);
+    ctx.lineTo(598, 242);
+    ctx.lineTo(598, 92);
+    ctx.lineTo(836, 92);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Hazard stripe markings near high-traffic security bulkheads
+    drawHazardStrip(ctx, 180, 428, 148, 6);
+    drawHazardStrip(ctx, 642, 422, 160, 6);
+
+    // Subtle painted stencil floor labels
+    ctx.save();
+    ctx.font = "700 10px 'Cascadia Code', Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(148, 163, 184, 0.2)";
+    for (const lbl of level.floorLabels) {
+      ctx.font = `700 ${lbl.size}px 'Cascadia Code', Consolas, monospace`;
+      ctx.fillText(lbl.text, lbl.x, lbl.y);
+    }
+    ctx.restore();
+
+    // Cool radial ambient skylight wash over center-top courtyard
+    const sky = ctx.createRadialGradient(480, 210, 40, 480, 260, 560);
+    sky.addColorStop(0, "rgba(56, 189, 248, 0.065)");
+    sky.addColorStop(0.55, "rgba(30, 41, 59, 0.03)");
+    sky.addColorStop(1, "rgba(3, 6, 14, 0.28)");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+
+    return off;
+  }
+
+  function drawHazardStrip(ctx, x, y, w, h) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.fillStyle = "rgba(245, 158, 11, 0.14)";
+    for (let sx = x - h; sx < x + w + h; sx += 12) {
+      ctx.beginPath();
+      ctx.moveTo(sx, y + h);
+      ctx.lineTo(sx + 6, y + h);
+      ctx.lineTo(sx + 6 + h, y);
+      ctx.lineTo(sx + h, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------------------
+  // 7. Main Game Controller
   // ------------------------------------------------------------------------
   class ShadowDisguiseGame {
     constructor() {
       this.canvas = document.getElementById("gameCanvas");
       this.ctx = this.canvas.getContext("2d");
 
-      // DOM elements
       this.ui = {
         statusBadge: document.getElementById("statusBadge"),
         disguiseBar: document.getElementById("disguiseBar"),
@@ -389,15 +614,18 @@
       this.input = new InputManager(this.canvas);
       this.state = GAME_STATE.TITLE;
       this.level = createLevel();
+      this.solids = this.level.walls.concat(this.level.obstacles);
+      this.floorCache = buildFloorCanvas(this.level);
       this.player = createPlayer(this.level.spawn);
       this.guards = createGuards(this.level.guards);
+      this.dustMotes = createDustMotes(28);
+      this.ripples = [];
       this.alertLevel = 0;
       this.elapsedTime = 0;
       this.globalTime = 0;
       this.lastFrameTime = 0;
       this.rafId = null;
 
-      // Offscreen subtle noise/grain canvas optional, keep simple & crisp
       this.bindEvents();
       this.setupCanvasResolution();
       this.syncUI();
@@ -454,8 +682,11 @@
 
     resetWorld() {
       this.level = createLevel();
+      this.solids = this.level.walls.concat(this.level.obstacles);
+      this.floorCache = buildFloorCanvas(this.level);
       this.player = createPlayer(this.level.spawn);
       this.guards = createGuards(this.level.guards);
+      this.ripples = [];
       this.alertLevel = 0;
       this.elapsedTime = 0;
     }
@@ -497,9 +728,10 @@
       const tick = (now) => {
         const rawDt = (now - this.lastFrameTime) / 1000;
         this.lastFrameTime = now;
-        const dt = Math.min(rawDt, 0.05); // clamp dt for tab switches
+        const dt = Math.min(rawDt, 0.05);
 
         this.globalTime += dt;
+        this.updateAtmosphere(dt);
 
         if (this.state === GAME_STATE.PLAYING) {
           this.update(dt);
@@ -516,6 +748,25 @@
     // ----------------------------------------------------------------------
     // Simulation Update
     // ----------------------------------------------------------------------
+    updateAtmosphere(dt) {
+      for (let i = 0; i < this.dustMotes.length; i++) {
+        const m = this.dustMotes[i];
+        m.x += m.vx * dt;
+        m.y += m.vy * dt + Math.sin(this.globalTime * 1.1 + m.phase) * 2 * dt;
+
+        if (m.x > WORLD.WIDTH - WORLD.BORDER) m.x = WORLD.BORDER;
+        if (m.y > WORLD.HEIGHT - WORLD.BORDER) m.y = WORLD.BORDER;
+      }
+
+      for (let i = this.ripples.length - 1; i >= 0; i--) {
+        const rp = this.ripples[i];
+        rp.age += dt;
+        if (rp.age >= rp.maxAge) {
+          this.ripples.splice(i, 1);
+        }
+      }
+    }
+
     update(dt) {
       this.elapsedTime += dt;
       this.updatePlayer(dt);
@@ -530,7 +781,6 @@
       p.sneaking = this.input.isSneaking();
       p.moving = move.x !== 0 || move.y !== 0;
 
-      // Determine movement speed
       let speed = PLAYER_CONFIG.SPEED_NORMAL;
       if (p.disguised) speed = PLAYER_CONFIG.SPEED_DISGUISED;
       else if (p.sneaking) speed = PLAYER_CONFIG.SPEED_SNEAK;
@@ -540,18 +790,33 @@
         p.y += move.y * speed * dt;
         const targetAngle = Math.atan2(move.y, move.x);
         p.angle = lerpAngle(p.angle, targetAngle, 14 * dt);
+        p.stridePhase += dt * (p.sneaking ? 6.5 : 11.5);
+
+        // Emit subtle footstep ripple rings when walking upright
+        if (!p.sneaking && !p.disguised) {
+          p.stepTimer += dt;
+          if (p.stepTimer >= 0.34) {
+            p.stepTimer = 0;
+            this.ripples.push({
+              x: p.x,
+              y: p.y,
+              age: 0,
+              maxAge: 0.55,
+              maxRadius: 34,
+            });
+          }
+        }
+      } else {
+        p.stepTimer = 0.2;
       }
 
-      resolveCircleWallCollisions(p, this.level.walls);
+      resolveCircleRectCollisions(p, this.solids);
 
-      // Keep inside bounds defensively
-      p.x = clamp(p.x, p.radius + 24, WORLD.WIDTH - p.radius - 24);
-      p.y = clamp(p.y, p.radius + 24, WORLD.HEIGHT - p.radius - 24);
+      p.x = clamp(p.x, p.radius + WORLD.BORDER, WORLD.WIDTH - p.radius - WORLD.BORDER);
+      p.y = clamp(p.y, p.radius + WORLD.BORDER, WORLD.HEIGHT - p.radius - WORLD.BORDER);
 
-      // Check shadow zone concealment
       p.inShadow = this.level.shadowZones.some((zone) => pointInRect(p.x, p.y, zone));
 
-      // Update disguise energy
       if (p.disguised) {
         const drainRate = p.inShadow
           ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 0.45
@@ -592,15 +857,14 @@
             g.angle = lerpAngle(g.angle, targetAngle, 5.2 * dt);
             g.x += (dx / dist) * g.speed * dt;
             g.y += (dy / dist) * g.speed * dt;
+            g.stridePhase += dt * 6.8;
           }
         }
 
-        // Vision check against player
         const toPlayerX = p.x - g.x;
         const toPlayerY = p.y - g.y;
         const playerDist = Math.hypot(toPlayerX, toPlayerY);
 
-        // Shadows slightly shorten effective detection range
         let effectiveRange = g.visionRange;
         if (p.inShadow) effectiveRange *= 0.72;
         if (p.disguised) effectiveRange *= 0.65;
@@ -613,16 +877,14 @@
         g.seesPlayer =
           withinCone &&
           withinRange &&
-          hasLineOfSight(g.x, g.y, p.x, p.y, this.level.walls);
+          hasLineOfSight(g.x, g.y, p.x, p.y, this.solids);
 
-        // Direct collision touch with guard always alerts rapidly
         if (playerDist < g.radius + p.radius + 4) {
           g.seesPlayer = true;
         }
 
         if (g.seesPlayer) {
           g.suspicion = Math.min(1, g.suspicion + dt * 2.5);
-          // Turn gently toward player when suspicious
           g.angle = lerpAngle(g.angle, angleToPlayer, 2.2 * dt);
         } else {
           g.suspicion = Math.max(0, g.suspicion - dt * 1.4);
@@ -639,7 +901,6 @@
         if (p.disguised) rate = DETECTION_CONFIG.FILL_RATE_DISGUISED;
         else if (p.inShadow) rate = DETECTION_CONFIG.FILL_RATE_SHADOW;
 
-        // Moving quickly increases exposure
         if (p.moving && !p.sneaking && !p.disguised) {
           rate *= 1.25;
         }
@@ -730,139 +991,233 @@
     }
 
     // ----------------------------------------------------------------------
-    // Canvas Rendering
+    // Canvas Rendering Pipeline
     // ----------------------------------------------------------------------
     render() {
       const ctx = this.ctx;
       ctx.clearRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
 
-      this.drawFloor(ctx);
+      // 1. Pre-rendered procedural concrete floor
+      ctx.drawImage(this.floorCache, 0, 0);
+
+      // 2. Shadow cover zones
       this.drawShadowZones(ctx);
+
+      // 3. Extraction helipad/hatch
       this.drawExtraction(ctx);
+
+      // 4. Footstep ripples
+      this.drawRipples(ctx);
+
+      // 5. Ambient corridor lamps (soft warm light pools)
+      this.drawLampPools(ctx);
+
+      // 6. Guard raycasted flashlight vision cones (occluded by walls & obstacles)
       this.drawGuardVisionCones(ctx);
+
+      // 7. Ground contact shadows for walls & obstacles
+      this.drawArchitectureShadows(ctx);
+
+      // 8. Obstacles (crates, pillars, consoles)
+      this.drawObstacles(ctx);
+
+      // 9. Structural 2.5D walls
       this.drawWalls(ctx);
+
+      // 10. Characters
       this.drawGuards(ctx);
       this.drawPlayer(ctx);
+
+      // 11. Diagonal moonlight beams & drifting dust motes
+      this.drawMoonBeams(ctx);
+      this.drawDustMotes(ctx);
+
+      // 12. Moody stealth vignette & alert edge pulse
       this.drawVignette(ctx);
-    }
-
-    drawFloor(ctx) {
-      ctx.fillStyle = COLORS.floorBase;
-      ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
-
-      // Architectural moonlight radial wash near extraction corridor
-      const light = ctx.createRadialGradient(
-        WORLD.WIDTH * 0.56,
-        WORLD.HEIGHT * 0.34,
-        40,
-        WORLD.WIDTH * 0.56,
-        WORLD.HEIGHT * 0.34,
-        520
-      );
-      light.addColorStop(0, "rgba(56, 189, 248, 0.08)");
-      light.addColorStop(0.6, "rgba(30, 41, 59, 0.04)");
-      light.addColorStop(1, "rgba(6, 9, 18, 0.25)");
-      ctx.fillStyle = light;
-      ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
-
-      // Subtle floor tile grid
-      ctx.strokeStyle = COLORS.floorGrid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let x = WORLD.TILE; x < WORLD.WIDTH; x += WORLD.TILE) {
-        ctx.moveTo(x + 0.5, 0);
-        ctx.lineTo(x + 0.5, WORLD.HEIGHT);
-      }
-      for (let y = WORLD.TILE; y < WORLD.HEIGHT; y += WORLD.TILE) {
-        ctx.moveTo(0, y + 0.5);
-        ctx.lineTo(WORLD.WIDTH, y + 0.5);
-      }
-      ctx.stroke();
     }
 
     drawShadowZones(ctx) {
       const p = this.player;
       for (let i = 0; i < this.level.shadowZones.length; i++) {
         const z = this.level.shadowZones[i];
-        const playerInside = pointInRect(p.x, p.y, z) && this.state === GAME_STATE.PLAYING;
+        const playerInside =
+          pointInRect(p.x, p.y, z) && this.state === GAME_STATE.PLAYING;
 
+        // Soft feathered outer penumbra
         ctx.save();
-        ctx.fillStyle = COLORS.shadowFill;
+        ctx.fillStyle = "rgba(3, 6, 15, 0.34)";
+        ctx.beginPath();
+        ctx.roundRect(z.x - 5, z.y - 5, z.w + 10, z.h + 10, 12);
+        ctx.fill();
+
+        // Deep shadow core
+        const grad = ctx.createRadialGradient(
+          z.x + z.w * 0.5,
+          z.y + z.h * 0.5,
+          Math.min(z.w, z.h) * 0.12,
+          z.x + z.w * 0.5,
+          z.y + z.h * 0.5,
+          Math.max(z.w, z.h) * 0.72
+        );
+        grad.addColorStop(0, "rgba(2, 4, 12, 0.86)");
+        grad.addColorStop(1, "rgba(7, 11, 24, 0.62)");
+        ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.roundRect(z.x, z.y, z.w, z.h, 8);
         ctx.fill();
 
-        // Diagonal stealth hatch lines inside shadow pool
+        // Subtle stealth hatching inside pool
         ctx.clip();
-        ctx.strokeStyle = "rgba(99, 102, 241, 0.065)";
+        ctx.strokeStyle = playerInside
+          ? "rgba(129, 140, 248, 0.12)"
+          : "rgba(99, 102, 241, 0.06)";
         ctx.lineWidth = 1;
         ctx.beginPath();
-        for (let offset = -z.h; offset < z.w + z.h; offset += 16) {
+        for (let offset = -z.h; offset < z.w + z.h; offset += 14) {
           ctx.moveTo(z.x + offset, z.y);
-          ctx.lineTo(z.x + offset - z.h * 0.55, z.y + z.h);
+          ctx.lineTo(z.x + offset - z.h * 0.5, z.y + z.h);
         }
         ctx.stroke();
         ctx.restore();
 
-        // Soft border highlighting active concealment
-        ctx.strokeStyle = playerInside ? COLORS.shadowActiveBorder : COLORS.shadowBorder;
-        ctx.lineWidth = playerInside ? 1.75 : 1;
-        ctx.setLineDash([5, 5]);
+        // Tactical corner brackets
+        const cLen = 11;
+        ctx.strokeStyle = playerInside
+          ? COLORS.shadowActiveBorder
+          : COLORS.shadowBorder;
+        ctx.lineWidth = playerInside ? 2 : 1.1;
         ctx.beginPath();
-        ctx.roundRect(z.x, z.y, z.w, z.h, 8);
+        // Top-left
+        ctx.moveTo(z.x, z.y + cLen);
+        ctx.lineTo(z.x, z.y);
+        ctx.lineTo(z.x + cLen, z.y);
+        // Top-right
+        ctx.moveTo(z.x + z.w - cLen, z.y);
+        ctx.lineTo(z.x + z.w, z.y);
+        ctx.lineTo(z.x + z.w, z.y + cLen);
+        // Bottom-right
+        ctx.moveTo(z.x + z.w, z.y + z.h - cLen);
+        ctx.lineTo(z.x + z.w, z.y + z.h);
+        ctx.lineTo(z.x + z.w - cLen, z.y + z.h);
+        // Bottom-left
+        ctx.moveTo(z.x + cLen, z.y + z.h);
+        ctx.lineTo(z.x, z.y + z.h);
+        ctx.lineTo(z.x, z.y + z.h - cLen);
         ctx.stroke();
-        ctx.setLineDash([]);
+
+        // Faint dashed outline when concealed
+        if (playerInside) {
+          ctx.strokeStyle = "rgba(129, 140, 248, 0.25)";
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 6]);
+          ctx.beginPath();
+          ctx.roundRect(z.x, z.y, z.w, z.h, 8);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       }
     }
 
     drawExtraction(ctx) {
       const goal = this.level.extraction;
-      const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 3.4);
+      const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 3.2);
 
-      // Ambient pulse halo
-      const outerRadius = goal.radius + 10 + pulse * 8;
+      // Recessed steel hatch pad
+      ctx.save();
+      ctx.fillStyle = "#0b131e";
+      ctx.strokeStyle = "#1f3430";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(goal.x - 36, goal.y - 36, 72, 72, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner hatch seams
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.16)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(goal.x - 28, goal.y - 28, 56, 56);
+
+      // Ambient pulse glow
+      const outerRadius = goal.radius + 10 + pulse * 10;
       const grad = ctx.createRadialGradient(
         goal.x,
         goal.y,
-        4,
+        3,
         goal.x,
         goal.y,
         outerRadius
       );
-      grad.addColorStop(0, "rgba(16, 185, 129, 0.42)");
+      grad.addColorStop(0, "rgba(16, 185, 129, 0.45)");
       grad.addColorStop(1, "rgba(16, 185, 129, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(goal.x, goal.y, outerRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rotating dashed beacon ring
-      ctx.save();
+      // Rotating segmented beacon ring
       ctx.translate(goal.x, goal.y);
-      ctx.rotate(this.globalTime * 0.6);
+      ctx.rotate(this.globalTime * 0.65);
       ctx.strokeStyle = COLORS.goalCore;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([9, 6]);
       ctx.beginPath();
-      ctx.arc(0, 0, goal.radius, 0, Math.PI * 2);
+      ctx.arc(0, 0, goal.radius - 3, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
 
-      // Inner emblem
-      ctx.fillStyle = COLORS.goalCore;
+      // Center diamond emblem
+      ctx.save();
+      ctx.translate(goal.x, goal.y);
+      ctx.fillStyle = "#34d399";
       ctx.beginPath();
-      ctx.arc(goal.x, goal.y, 7, 0, Math.PI * 2);
+      ctx.moveTo(0, -8);
+      ctx.lineTo(8, 0);
+      ctx.lineTo(0, 8);
+      ctx.lineTo(-8, 0);
+      ctx.closePath();
       ctx.fill();
+      ctx.restore();
 
-      ctx.font = "600 10px 'Cascadia Code', Consolas, monospace";
-      ctx.fillStyle = "#6ee7b7";
+      ctx.font = "700 9px 'Cascadia Code', Consolas, monospace";
+      ctx.fillStyle = "rgba(110, 231, 183, 0.9)";
       ctx.textAlign = "center";
-      ctx.fillText("EXIT", goal.x, goal.y + goal.radius + 16);
+      ctx.fillText("EXFIL", goal.x, goal.y + 49);
+    }
+
+    drawRipples(ctx) {
+      for (let i = 0; i < this.ripples.length; i++) {
+        const rp = this.ripples[i];
+        const t = rp.age / rp.maxAge;
+        const radius = 8 + rp.maxRadius * t;
+        const alpha = (1 - t) * 0.24;
+        ctx.strokeStyle = `rgba(148, 163, 184, ${alpha})`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    drawLampPools(ctx) {
+      for (let i = 0; i < this.level.lamps.length; i++) {
+        const l = this.level.lamps[i];
+        const flicker =
+          1 - l.flicker * 0.5 + Math.sin(this.globalTime * 4.2 + l.phase) * l.flicker * 0.5;
+        const r = l.radius * (0.96 + flicker * 0.04);
+
+        const grad = ctx.createRadialGradient(l.x, l.y, 4, l.x, l.y, r);
+        grad.addColorStop(0, l.color);
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(l.x, l.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     drawGuardVisionCones(ctx) {
-      const rayCount = 34;
+      const rayCount = 38;
 
       for (let i = 0; i < this.guards.length; i++) {
         const g = this.guards[i];
@@ -876,46 +1231,200 @@
         for (let r = 0; r <= rayCount; r++) {
           const t = r / rayCount;
           const angle = startAngle + t * g.visionAngle;
-          const dist = castRay(g.x, g.y, angle, g.visionRange, this.level.walls);
+          const dist = castRay(g.x, g.y, angle, g.visionRange, this.solids);
           ctx.lineTo(g.x + Math.cos(angle) * dist, g.y + Math.sin(angle) * dist);
         }
         ctx.closePath();
 
-        const grad = ctx.createRadialGradient(g.x, g.y, 10, g.x, g.y, g.visionRange);
-        if (g.seesPlayer || this.alertLevel >= DETECTION_CONFIG.ALERT_THRESHOLD) {
-          grad.addColorStop(0, "rgba(239, 68, 68, 0.34)");
-          grad.addColorStop(0.75, "rgba(245, 158, 11, 0.14)");
+        const isAlert = g.seesPlayer || this.alertLevel >= DETECTION_CONFIG.ALERT_THRESHOLD;
+        const grad = ctx.createRadialGradient(g.x, g.y, 8, g.x, g.y, g.visionRange);
+        if (isAlert) {
+          grad.addColorStop(0, "rgba(239, 68, 68, 0.42)");
+          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.18)");
           grad.addColorStop(1, "rgba(239, 68, 68, 0)");
         } else {
-          grad.addColorStop(0, "rgba(245, 158, 11, 0.25)");
-          grad.addColorStop(0.75, "rgba(245, 158, 11, 0.09)");
+          grad.addColorStop(0, "rgba(253, 224, 71, 0.28)");
+          grad.addColorStop(0.55, "rgba(245, 158, 11, 0.11)");
           grad.addColorStop(1, "rgba(245, 158, 11, 0)");
         }
 
         ctx.fillStyle = grad;
         ctx.fill();
+
+        // Crisp subtle flashlight edge outline
+        ctx.strokeStyle = isAlert
+          ? "rgba(248, 113, 113, 0.2)"
+          : "rgba(251, 191, 36, 0.1)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
         ctx.restore();
       }
     }
 
-    drawWalls(ctx) {
-      // Soft drop shadow beneath walls first
+    drawArchitectureShadows(ctx) {
       ctx.fillStyle = COLORS.wallShadow;
+
       for (let i = 0; i < this.level.walls.length; i++) {
         const w = this.level.walls[i];
-        ctx.fillRect(w.x + 5, w.y + 6, w.w, w.h);
+        ctx.fillRect(w.x + 7, w.y + 9, w.w, w.h);
       }
 
-      // Main architectural walls with crisp top bevel
+      for (let i = 0; i < this.level.obstacles.length; i++) {
+        const o = this.level.obstacles[i];
+        ctx.fillRect(o.x + 5, o.y + 7, o.w, o.h);
+      }
+    }
+
+    drawObstacles(ctx) {
+      for (let i = 0; i < this.level.obstacles.length; i++) {
+        const o = this.level.obstacles[i];
+        if (o.type === "crate") this.drawCrate(ctx, o);
+        else if (o.type === "pillar") this.drawPillar(ctx, o);
+        else if (o.type === "console") this.drawConsole(ctx, o);
+      }
+    }
+
+    drawCrate(ctx, o) {
+      // Base reinforced wood/polymer body
+      ctx.fillStyle = "#2b2520";
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+
+      // Top lit face
+      const topH = Math.max(8, o.h - 6);
+      ctx.fillStyle = "#463a30";
+      ctx.fillRect(o.x + 1, o.y + 1, o.w - 2, topH);
+
+      // Plank/ribbed cross bracing
+      ctx.strokeStyle = "#261f1a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(o.x + 5, o.y + 5);
+      ctx.lineTo(o.x + o.w - 5, o.y + topH - 4);
+      ctx.moveTo(o.x + o.w - 5, o.y + 5);
+      ctx.lineTo(o.x + 5, o.y + topH - 4);
+      ctx.stroke();
+
+      // Metal corner brackets
+      ctx.fillStyle = "#64748b";
+      const bs = 4;
+      ctx.fillRect(o.x, o.y, bs, bs);
+      ctx.fillRect(o.x + o.w - bs, o.y, bs, bs);
+      ctx.fillRect(o.x, o.y + o.h - bs, bs, bs);
+      ctx.fillRect(o.x + o.w - bs, o.y + o.h - bs, bs, bs);
+
+      // Outer border & top rim highlight
+      ctx.strokeStyle = "#6e5c4d";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(o.x + 0.5, o.y + 0.5, o.w - 1, o.h - 1);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.fillRect(o.x + 2, o.y + 1, o.w - 4, 1);
+    }
+
+    drawPillar(ctx, o) {
+      // Lower south facade
+      ctx.fillStyle = "#182130";
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+
+      // Top chamfered concrete cap
+      const topH = o.h - 7;
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(o.x + 1, o.y + 1, o.w - 2, topH);
+
+      // Inner structural plate
+      ctx.fillStyle = "#3f4f66";
+      ctx.fillRect(o.x + 5, o.y + 5, o.w - 10, Math.max(4, topH - 8));
+
+      // Corner rivets
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(o.x + 3, o.y + 3, 2, 2);
+      ctx.fillRect(o.x + o.w - 5, o.y + 3, 2, 2);
+      ctx.fillRect(o.x + 3, o.y + topH - 4, 2, 2);
+      ctx.fillRect(o.x + o.w - 5, o.y + topH - 4, 2, 2);
+
+      // Crisp border
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(o.x + 0.5, o.y + 0.5, o.w - 1, o.h - 1);
+    }
+
+    drawConsole(ctx, o) {
+      // Brushed metal server cabinet
+      ctx.fillStyle = "#0e1522";
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+
+      const topH = Math.max(6, o.h - 5);
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(o.x + 1, o.y + 1, o.w - 2, topH);
+
+      // Cooling vent slats
+      ctx.fillStyle = "#0b111c";
+      if (o.w >= o.h) {
+        for (let sx = o.x + 6; sx < o.x + o.w - 14; sx += 7) {
+          ctx.fillRect(sx, o.y + 5, 4, Math.max(4, topH - 9));
+        }
+      } else {
+        for (let sy = o.y + 6; sy < o.y + topH - 10; sy += 7) {
+          ctx.fillRect(o.x + 5, sy, o.w - 10, 4);
+        }
+      }
+
+      // Subtle blinking status LEDs
+      const blink = Math.sin(this.globalTime * 5 + o.x * 0.1 + o.y * 0.05) > 0;
+      ctx.fillStyle = blink ? "#38bdf8" : "#0ea5e9";
+      ctx.fillRect(o.x + o.w - 8, o.y + 4, 3, 3);
+      ctx.fillStyle = blink ? "#10b981" : "#f59e0b";
+      ctx.fillRect(o.x + o.w - 8, o.y + 9, 3, 3);
+
+      // Rim border
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(o.x + 0.5, o.y + 0.5, o.w - 1, o.h - 1);
+    }
+
+    drawWalls(ctx) {
       for (let i = 0; i < this.level.walls.length; i++) {
         const w = this.level.walls[i];
-        ctx.fillStyle = COLORS.wallBody;
+        const isPerimeter = w.x === 0 || w.y === 0 || w.x + w.w === WORLD.WIDTH || w.y + w.h === WORLD.HEIGHT;
+        const facadeH = isPerimeter ? 4 : 8;
+        const topH = Math.max(4, w.h - facadeH);
+
+        // Darker south-facing architectural facade
+        ctx.fillStyle = COLORS.wallFacade;
         ctx.fillRect(w.x, w.y, w.w, w.h);
 
+        // Raised slate top cap
         ctx.fillStyle = COLORS.wallTop;
-        ctx.fillRect(w.x + 2, w.y + 2, w.w - 4, Math.max(2, w.h - 7));
+        ctx.fillRect(w.x + 1, w.y + 1, w.w - 2, topH);
 
-        ctx.strokeStyle = COLORS.wallBorder;
+        // Inner bevel plane for subtle 3D read
+        if (w.w > 10 && topH > 10) {
+          ctx.fillStyle = COLORS.wallTopInner;
+          ctx.fillRect(w.x + 4, w.y + 4, w.w - 8, topH - 7);
+        }
+
+        // Architectural panel seam lines along long walls
+        ctx.strokeStyle = COLORS.wallSeam;
+        ctx.lineWidth = 1;
+        if (w.w > w.h && w.w > 80) {
+          for (let sx = w.x + 48; sx < w.x + w.w - 18; sx += 48) {
+            ctx.beginPath();
+            ctx.moveTo(sx + 0.5, w.y + 2);
+            ctx.lineTo(sx + 0.5, w.y + w.h - 2);
+            ctx.stroke();
+          }
+        } else if (w.h > w.w && w.h > 80) {
+          for (let sy = w.y + 48; sy < w.y + w.h - 18; sy += 48) {
+            ctx.beginPath();
+            ctx.moveTo(w.x + 2, sy + 0.5);
+            ctx.lineTo(w.x + w.w - 2, sy + 0.5);
+            ctx.stroke();
+          }
+        }
+
+        // Crisp cool moonlight rim along top edge & subtle outer stroke
+        ctx.fillStyle = "rgba(186, 230, 253, 0.14)";
+        ctx.fillRect(w.x + 1, w.y + 1, w.w - 2, 1);
+        ctx.strokeStyle = COLORS.wallRim;
         ctx.lineWidth = 1;
         ctx.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
       }
@@ -924,119 +1433,223 @@
     drawGuards(ctx) {
       for (let i = 0; i < this.guards.length; i++) {
         const g = this.guards[i];
+        const bob = Math.sin(g.stridePhase) * 1.6;
+
         ctx.save();
         ctx.translate(g.x, g.y);
 
-        // Ground shadow
-        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        // Ground contact shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
         ctx.beginPath();
-        ctx.arc(2, 4, g.radius, 0, Math.PI * 2);
+        ctx.ellipse(3, 5, g.radius + 1, g.radius * 0.85, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.rotate(g.angle);
 
-        // Shoulders
+        // Subtle animated arm/shoulder sway
         ctx.fillStyle = COLORS.guardGear;
+        ctx.strokeStyle = "#475569";
+        ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect(-9, -15, 16, 30, 7);
         ctx.fill();
+        ctx.stroke();
 
-        // Helmet / torso core
+        // Extended flashlight hand & barrel
+        ctx.fillStyle = "#334155";
+        ctx.fillRect(5, 6 + bob * 0.35, 10, 5);
+        ctx.fillStyle = "#fef08a";
+        ctx.fillRect(13, 6.5 + bob * 0.35, 3, 4);
+
+        // Tactical helmet & visor brim
         ctx.fillStyle = g.seesPlayer ? COLORS.guardAlert : COLORS.guardBody;
         ctx.beginPath();
-        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.arc(0, bob * 0.18, 9.5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Flashlight barrel
-        ctx.fillStyle = "#fde68a";
-        ctx.fillRect(8, -2.5, 9, 5);
+        // Helmet cap brim
+        ctx.fillStyle = g.seesPlayer ? "#7f1d1d" : "#78350f";
+        ctx.beginPath();
+        ctx.arc(3, bob * 0.18, 6.5, -Math.PI * 0.42, Math.PI * 0.42);
+        ctx.fill();
+
+        // Specular helmet highlight
+        ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+        ctx.beginPath();
+        ctx.arc(-2, -3 + bob * 0.18, 2.5, 0, Math.PI * 2);
+        ctx.fill();
 
         ctx.restore();
 
-        // Suspicion marker above guard
-        if (g.suspicion > 0.1) {
-          ctx.font = "700 13px 'Segoe UI', sans-serif";
+        // Diegetic suspicion arc & icon above guard
+        if (g.suspicion > 0.08) {
+          const arcColor = g.seesPlayer ? "#f87171" : "#fbbf24";
+          ctx.strokeStyle = arcColor;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(
+            g.x,
+            g.y,
+            g.radius + 7,
+            -Math.PI / 2,
+            -Math.PI / 2 + Math.PI * 2 * g.suspicion
+          );
+          ctx.stroke();
+
+          ctx.font = "800 13px 'Segoe UI', sans-serif";
           ctx.textAlign = "center";
-          ctx.fillStyle = g.seesPlayer ? "#f87171" : "#fbbf24";
-          ctx.fillText(g.seesPlayer ? "!" : "?", g.x, g.y - 22);
+          ctx.fillStyle = arcColor;
+          ctx.fillText(g.seesPlayer ? "!" : "?", g.x, g.y - 25);
         }
       }
     }
 
     drawPlayer(ctx) {
       const p = this.player;
+      const sway = p.moving ? Math.sin(p.stridePhase) * 1.4 : 0;
+
       ctx.save();
       ctx.translate(p.x, p.y);
 
-      // Disguise shimmer ring
+      // Disguise holo-shimmer ring or soft shadow aura
       if (p.disguised) {
         const ringR = p.radius + 7 + Math.sin(p.pulse) * 2;
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.62)";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
         ctx.beginPath();
-        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+        ctx.arc(0, 0, ringR, this.globalTime * 1.4, this.globalTime * 1.4 + Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
       } else if (p.inShadow) {
-        ctx.strokeStyle = "rgba(129, 140, 248, 0.42)";
-        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = "rgba(129, 140, 248, 0.48)";
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(0, 0, p.radius + 5, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Reduce visual alpha slightly when blended into shadows or disguised
-      ctx.globalAlpha = p.disguised ? 0.58 : p.inShadow ? 0.8 : 1;
-
-      // Ground shadow
-      ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+      // Ground contact shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
       ctx.beginPath();
-      ctx.arc(2, 4, p.radius, 0, Math.PI * 2);
+      ctx.ellipse(2, 5, p.radius + 1, p.radius * 0.82, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      // Concealment translucency
+      ctx.globalAlpha = p.disguised ? 0.56 : p.inShadow ? 0.82 : 1;
 
       ctx.rotate(p.angle);
 
-      // Trench-coat shoulders silhouette
-      ctx.fillStyle = p.disguised ? "#1e293b" : COLORS.playerCoat;
-      ctx.strokeStyle = p.disguised ? "#64748b" : "#334155";
-      ctx.lineWidth = 1.2;
+      // Slight trailing trench-coat hem
+      ctx.fillStyle = p.disguised ? "#1e293b" : "#0b1220";
       ctx.beginPath();
-      ctx.roundRect(-10, -14, 18, 28, 8);
+      ctx.moveTo(-4, -10);
+      ctx.quadraticCurveTo(-17, -6 + sway, -15, sway * 0.6);
+      ctx.quadraticCurveTo(-17, 6 + sway, -4, 10);
+      ctx.closePath();
+      ctx.fill();
+
+      // Layered shoulders / coat mantle
+      ctx.fillStyle = p.disguised ? "#263248" : COLORS.playerCoat;
+      ctx.strokeStyle = p.disguised ? "#67e8f9" : p.inShadow ? "#6366f1" : "#334155";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.roundRect(-9, -13.5, 17, 27, 8);
       ctx.fill();
       ctx.stroke();
 
-      // Hood / head
-      ctx.fillStyle = p.disguised ? "#334155" : "#1e293b";
+      // Compact tactical stealth pack on back
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-10, -5.5, 5, 11);
+
+      // Hood / head silhouette with subtle moonlight rim
+      ctx.fillStyle = p.disguised ? "#334155" : "#182235";
       ctx.beginPath();
-      ctx.arc(1, 0, 9.5, 0, Math.PI * 2);
+      ctx.arc(1.5, 0, 9, 0, Math.PI * 2);
       ctx.fill();
 
-      // Signature visor eyes
-      ctx.fillStyle = p.disguised ? "#94a3b8" : COLORS.playerNormal;
-      ctx.fillRect(6.5, -4.5, 3, 3);
-      ctx.fillRect(6.5, 1.5, 3, 3);
+      // Rim edge highlight on hood
+      ctx.strokeStyle = p.disguised
+        ? "rgba(103, 232, 249, 0.5)"
+        : "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(1.5, 0, 8.8, -Math.PI * 0.8, Math.PI * 0.8);
+      ctx.stroke();
+
+      // Iconic dual tactical visor eyes
+      const eyeColor = p.disguised
+        ? "#bae6fd"
+        : p.inShadow
+        ? "#818cf8"
+        : COLORS.playerVisor;
+      ctx.fillStyle = eyeColor;
+      ctx.shadowColor = eyeColor;
+      ctx.shadowBlur = p.disguised ? 6 : 8;
+      ctx.fillRect(6.5, -4.3, 3.2, 2.7);
+      ctx.fillRect(6.5, 1.6, 3.2, 2.7);
+      ctx.shadowBlur = 0;
 
       ctx.restore();
+    }
+
+    drawMoonBeams(ctx) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      for (let i = 0; i < this.level.moonBeams.length; i++) {
+        const beam = this.level.moonBeams[i];
+        const pts = beam.points;
+        const grad = ctx.createLinearGradient(pts[0].x, pts[0].y, pts[2].x, pts[2].y);
+        grad.addColorStop(0, `rgba(147, 197, 253, ${beam.alpha})`);
+        grad.addColorStop(1, "rgba(147, 197, 253, 0)");
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let k = 1; k < pts.length; k++) {
+          ctx.lineTo(pts[k].x, pts[k].y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    drawDustMotes(ctx) {
+      for (let i = 0; i < this.dustMotes.length; i++) {
+        const m = this.dustMotes[i];
+        const twinkle = 0.65 + 0.35 * Math.sin(this.globalTime * 2 + m.phase);
+        ctx.fillStyle = `rgba(186, 230, 253, ${m.alpha * twinkle})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     drawVignette(ctx) {
       const grad = ctx.createRadialGradient(
         WORLD.WIDTH * 0.5,
         WORLD.HEIGHT * 0.5,
-        WORLD.HEIGHT * 0.36,
+        WORLD.HEIGHT * 0.32,
         WORLD.WIDTH * 0.5,
         WORLD.HEIGHT * 0.5,
         WORLD.WIDTH * 0.64
       );
       grad.addColorStop(0, "rgba(0, 0, 0, 0)");
-      grad.addColorStop(1, "rgba(2, 4, 10, 0.5)");
+      grad.addColorStop(1, "rgba(2, 4, 10, 0.58)");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, WORLD.WIDTH, WORLD.HEIGHT);
+
+      // Subtle crimson border pulse when player alert level climbs high
+      if (this.alertLevel > 25 && this.state === GAME_STATE.PLAYING) {
+        const strength = ((this.alertLevel - 25) / 75) * (0.22 + 0.08 * Math.sin(this.globalTime * 10));
+        ctx.strokeStyle = `rgba(239, 68, 68, ${strength})`;
+        ctx.lineWidth = 10;
+        ctx.strokeRect(5, 5, WORLD.WIDTH - 10, WORLD.HEIGHT - 10);
+      }
     }
   }
 
-  // Boot once DOM is ready
   window.addEventListener("DOMContentLoaded", () => {
     window.shadowDisguise = new ShadowDisguiseGame();
   });

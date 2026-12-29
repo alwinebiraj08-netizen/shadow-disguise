@@ -1,7 +1,8 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 9: Professional Stealth HUD & Telemetry
-   Pure HTML5 Canvas 2D stealth game with live Score, Mission Timer, Level
-   indicator, Intel pickups, SVG Visibility Status, and tiered Detection HUD.
+   Shadow Disguise — Phase 10: Game States & Multi-Level Flow
+   Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
+   Level Completed, Game Over, and Victory states, plus functional
+   Resume, Restart, Next Level, and Main Menu controls.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -19,12 +20,15 @@
   };
 
   const GAME_STATE = {
-    TITLE: "title",
+    MAIN_MENU: "main_menu",
     PLAYING: "playing",
     PAUSED: "paused",
-    CAUGHT: "caught",
+    LEVEL_COMPLETE: "level_complete",
+    GAME_OVER: "game_over",
     VICTORY: "victory",
   };
+
+  const TOTAL_LEVELS = 2;
 
   const PLAYER_CONFIG = {
     RADIUS: 14,
@@ -96,7 +100,120 @@
   // ------------------------------------------------------------------------
   // 2. Level Layout (Walls, Obstacles, Shadow Zones, Lighting, Guards)
   // ------------------------------------------------------------------------
-  function createLevel() {
+  function createLevel(levelNumber = 1) {
+    if (levelNumber === 2) {
+      return {
+        number: 2,
+        sector: "VAULT-09",
+        spawn: { x: 84, y: 92 },
+        extraction: { x: 876, y: 506, radius: 26 },
+        intelNodes: [
+          { id: "I-1", x: 112, y: 496, collected: false, pulse: 0.4 },
+          { id: "I-2", x: 484, y: 312, collected: false, pulse: 2.3 },
+          { id: "I-3", x: 856, y: 110, collected: false, pulse: 4.1 },
+        ],
+        walls: [
+          { x: 0, y: 0, w: 960, h: 24 },
+          { x: 0, y: 576, w: 960, h: 24 },
+          { x: 0, y: 0, w: 24, h: 600 },
+          { x: 936, y: 0, w: 24, h: 600 },
+          { x: 170, y: 150, w: 40, h: 170 },
+          { x: 170, y: 420, w: 180, h: 36 },
+          { x: 370, y: 130, w: 210, h: 38 },
+          { x: 410, y: 270, w: 140, h: 90 },
+          { x: 640, y: 140, w: 38, h: 180 },
+          { x: 640, y: 410, w: 165, h: 36 },
+        ],
+        obstacles: [
+          { x: 68, y: 240, w: 44, h: 40, type: "crate" },
+          { x: 260, y: 220, w: 34, h: 34, type: "pillar" },
+          { x: 440, y: 460, w: 68, h: 26, type: "console" },
+          { x: 740, y: 220, w: 42, h: 42, type: "crate" },
+          { x: 780, y: 330, w: 34, h: 34, type: "pillar" },
+        ],
+        shadowZones: [
+          { x: 38, y: 42, w: 112, h: 108 },
+          { x: 42, y: 320, w: 112, h: 110 },
+          { x: 230, y: 290, w: 135, h: 95 },
+          { x: 420, y: 44, w: 140, h: 72 },
+          { x: 420, y: 500, w: 140, h: 64 },
+          { x: 700, y: 44, w: 120, h: 92 },
+          { x: 700, y: 460, w: 120, h: 96 },
+        ],
+        lamps: [
+          { x: 280, y: 92, radius: 135, tint: "251, 191, 36", intensity: 0.22, flicker: 0.1, phase: 0.2 },
+          { x: 290, y: 500, radius: 135, tint: "186, 230, 253", intensity: 0.2, flicker: 0.08, phase: 1.5 },
+          { x: 590, y: 230, radius: 140, tint: "251, 191, 36", intensity: 0.21, flicker: 0.12, phase: 2.8 },
+          { x: 865, y: 240, radius: 130, tint: "245, 158, 11", intensity: 0.21, flicker: 0.1, phase: 4.1 },
+        ],
+        spotlights: [
+          {
+            x: 685,
+            y: 380,
+            baseAngle: -Math.PI * 0.2,
+            sweepArc: Math.PI * 0.26,
+            sweepSpeed: 0.8,
+            range: 240,
+            fov: Math.PI / 5,
+            tint: "253, 230, 138",
+            phase: 0.8,
+            angle: -Math.PI * 0.2,
+            polygon: [],
+          },
+        ],
+        moonBeams: [
+          { points: [{ x: 200, y: 24 }, { x: 340, y: 24 }, { x: 430, y: 190 }, { x: 270, y: 190 }], alpha: 0.05 },
+          { points: [{ x: 560, y: 24 }, { x: 670, y: 24 }, { x: 760, y: 200 }, { x: 630, y: 200 }], alpha: 0.045 },
+        ],
+        floorLabels: [
+          { text: "INFIL", x: 84, y: 168, size: 10 },
+          { text: "VAULT-09", x: 480, y: 246, size: 10 },
+          { text: "EXFIL", x: 876, y: 556, size: 10 },
+        ],
+        guards: [
+          {
+            id: "G-1",
+            waypoints: [
+              { x: 240, y: 86 },
+              { x: 600, y: 86 },
+              { x: 600, y: 230 },
+              { x: 240, y: 230 },
+            ],
+            speed: 92,
+            visionRange: 220,
+            visionAngle: Math.PI / 3.0,
+            waitTime: 0.6,
+          },
+          {
+            id: "G-2",
+            waypoints: [
+              { x: 210, y: 495 },
+              { x: 605, y: 495 },
+              { x: 605, y: 390 },
+              { x: 210, y: 390 },
+            ],
+            speed: 96,
+            visionRange: 215,
+            visionAngle: Math.PI / 3.0,
+            waitTime: 0.55,
+          },
+          {
+            id: "G-3",
+            waypoints: [
+              { x: 875, y: 150 },
+              { x: 875, y: 430 },
+              { x: 720, y: 430 },
+              { x: 720, y: 150 },
+            ],
+            speed: 88,
+            visionRange: 210,
+            visionAngle: Math.PI / 3.1,
+            waitTime: 0.65,
+          },
+        ],
+      };
+    }
+
     return {
       number: 1,
       sector: "SEC-04",
@@ -900,11 +1017,15 @@
         restartBtn: document.getElementById("restartBtn"),
         pauseRestartBtn: document.getElementById("pauseRestartBtn"),
         retryBtn: document.getElementById("retryBtn"),
+        nextLevelBtn: document.getElementById("nextLevelBtn"),
+        pauseMenuBtn: document.getElementById("pauseMenuBtn"),
+        endMenuBtn: document.getElementById("endMenuBtn"),
       };
 
       this.input = new InputManager(this.canvas);
-      this.state = GAME_STATE.TITLE;
-      this.level = createLevel();
+      this.currentLevel = 1;
+      this.state = GAME_STATE.MAIN_MENU;
+      this.level = createLevel(this.currentLevel);
       this.solids = this.level.walls.concat(this.level.obstacles);
       this.floorCache = buildFloorCanvas(this.level);
 
@@ -951,12 +1072,15 @@
       this.ui.pauseBtn.addEventListener("click", () => this.togglePause());
       this.ui.restartBtn.addEventListener("click", () => this.restartMission());
       this.ui.pauseRestartBtn.addEventListener("click", () => this.restartMission());
+      this.ui.pauseMenuBtn.addEventListener("click", () => this.goToMainMenu());
       this.ui.retryBtn.addEventListener("click", () => this.restartMission());
+      this.ui.nextLevelBtn.addEventListener("click", () => this.advanceToNextLevel());
+      this.ui.endMenuBtn.addEventListener("click", () => this.goToMainMenu());
 
       this.input.onDisguiseToggle = () => {
         if (this.state === GAME_STATE.PLAYING) {
           this.toggleDisguise();
-        } else if (this.state === GAME_STATE.TITLE) {
+        } else if (this.state === GAME_STATE.MAIN_MENU) {
           this.startMission();
         }
       };
@@ -968,14 +1092,15 @@
       };
 
       this.input.onRestart = () => {
-        if (this.state !== GAME_STATE.TITLE) {
+        if (this.state !== GAME_STATE.MAIN_MENU) {
           this.restartMission();
         }
       };
 
       this.input.onConfirm = () => {
-        if (this.state === GAME_STATE.TITLE) this.startMission();
-        else if (this.state === GAME_STATE.CAUGHT || this.state === GAME_STATE.VICTORY) {
+        if (this.state === GAME_STATE.MAIN_MENU) this.startMission();
+        else if (this.state === GAME_STATE.LEVEL_COMPLETE) this.advanceToNextLevel();
+        else if (this.state === GAME_STATE.GAME_OVER || this.state === GAME_STATE.VICTORY) {
           this.restartMission();
         } else if (this.state === GAME_STATE.PAUSED) {
           this.togglePause();
@@ -990,8 +1115,9 @@
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    resetWorld() {
-      this.level = createLevel();
+    resetWorld(levelNum = this.currentLevel) {
+      this.currentLevel = levelNum;
+      this.level = createLevel(levelNum);
       this.solids = this.level.walls.concat(this.level.obstacles);
       this.floorCache = buildFloorCanvas(this.level);
       this.precomputeLighting();
@@ -1194,16 +1320,33 @@
     }
 
     startMission() {
-      this.resetWorld();
+      this.resetWorld(1);
       this.state = GAME_STATE.PLAYING;
       this.canvas.focus();
       this.syncUI();
     }
 
     restartMission() {
-      this.resetWorld();
+      const targetLevel = this.state === GAME_STATE.VICTORY ? 1 : this.currentLevel;
+      this.resetWorld(targetLevel);
       this.state = GAME_STATE.PLAYING;
       this.canvas.focus();
+      this.syncUI();
+    }
+
+    advanceToNextLevel() {
+      const next = Math.min(TOTAL_LEVELS, this.currentLevel + 1);
+      const carryScore = this.score;
+      this.resetWorld(next);
+      this.score = carryScore;
+      this.state = GAME_STATE.PLAYING;
+      this.canvas.focus();
+      this.syncUI();
+    }
+
+    goToMainMenu() {
+      this.resetWorld(1);
+      this.state = GAME_STATE.MAIN_MENU;
       this.syncUI();
     }
 
@@ -1694,7 +1837,7 @@
       }
 
       if (this.alertLevel >= DETECTION_CONFIG.CAUGHT_THRESHOLD) {
-        this.state = GAME_STATE.CAUGHT;
+        this.state = GAME_STATE.GAME_OVER;
       }
     }
 
@@ -1713,7 +1856,10 @@
             : ghostBonus === 150
             ? "Shadow Rating (<30% Peak Alert)"
             : "Detected Briefly";
-        this.state = GAME_STATE.VICTORY;
+        this.state =
+          this.currentLevel < TOTAL_LEVELS
+            ? GAME_STATE.LEVEL_COMPLETE
+            : GAME_STATE.VICTORY;
       }
     }
 
@@ -1749,7 +1895,7 @@
       const detBar = this.ui.alertBar;
       detText.className = "detect-state";
       detBar.className = "meter-fill meter-alert";
-      if (this.state === GAME_STATE.CAUGHT || alertPct >= 100) {
+      if (this.state === GAME_STATE.GAME_OVER || alertPct >= 100) {
         detText.textContent = "Spotted";
         detText.classList.add("detect-spotted");
         detBar.classList.add("lvl-spotted");
@@ -1772,15 +1918,15 @@
       badge.className = "status-badge";
       icon.className = "vis-icon";
 
-      if (this.state === GAME_STATE.TITLE) {
+      if (this.state === GAME_STATE.MAIN_MENU) {
         badge.textContent = "Standby";
         badge.classList.add("status-hidden");
         icon.classList.add("vis-hidden");
-      } else if (this.state === GAME_STATE.CAUGHT) {
+      } else if (this.state === GAME_STATE.GAME_OVER) {
         badge.textContent = "Detected";
         badge.classList.add("status-detected");
         icon.classList.add("vis-alert");
-      } else if (this.state === GAME_STATE.VICTORY) {
+      } else if (this.state === GAME_STATE.LEVEL_COMPLETE || this.state === GAME_STATE.VICTORY) {
         badge.textContent = "Extracted";
         badge.classList.add("status-disguised");
         icon.classList.add("vis-disguised");
@@ -1810,7 +1956,7 @@
         icon.classList.add("vis-exposed");
       }
 
-      this.setOverlayVisibility(this.ui.titleOverlay, this.state === GAME_STATE.TITLE);
+      this.setOverlayVisibility(this.ui.titleOverlay, this.state === GAME_STATE.MAIN_MENU);
       this.setOverlayVisibility(this.ui.pauseOverlay, this.state === GAME_STATE.PAUSED);
 
       if (this.state === GAME_STATE.PAUSED) {
@@ -1819,22 +1965,40 @@
           `Time: ${formatTime(this.elapsedTime)}  |  Intel: ${this.intelCollected}/${totalIntel}`;
       }
 
-      const isEnd = this.state === GAME_STATE.CAUGHT || this.state === GAME_STATE.VICTORY;
+      const isEnd =
+        this.state === GAME_STATE.LEVEL_COMPLETE ||
+        this.state === GAME_STATE.GAME_OVER ||
+        this.state === GAME_STATE.VICTORY;
       this.setOverlayVisibility(this.ui.endOverlay, isEnd);
 
-      if (this.state === GAME_STATE.CAUGHT) {
-        this.ui.endEyebrow.textContent = `${lvlStr} · Compromised`;
-        this.ui.endTitle.textContent = "Spotted";
+      this.ui.nextLevelBtn.classList.toggle("hidden", this.state !== GAME_STATE.LEVEL_COMPLETE);
+      this.ui.retryBtn.className =
+        this.state === GAME_STATE.LEVEL_COMPLETE ? "btn-secondary" : "btn-primary";
+      this.ui.retryBtn.textContent =
+        this.state === GAME_STATE.VICTORY ? "Play Again" : "Restart";
+
+      if (this.state === GAME_STATE.GAME_OVER) {
+        this.ui.endEyebrow.textContent = `${lvlStr} · Game Over`;
+        this.ui.endTitle.textContent = "Game Over";
         this.ui.endCopy.textContent =
           "A guard locked onto your silhouette before you could slip away.";
         this.ui.endStats.textContent =
           `Score: ${this.score}  |  Intel: ${this.intelCollected}/${totalIntel}\n` +
           `Time survived: ${formatTime(this.elapsedTime)}  |  Peak alert: ${Math.round(this.peakAlert)}%`;
-      } else if (this.state === GAME_STATE.VICTORY) {
-        this.ui.endEyebrow.textContent = `${lvlStr} · Mission Complete`;
-        this.ui.endTitle.textContent = "Extracted";
+      } else if (this.state === GAME_STATE.LEVEL_COMPLETE) {
+        this.ui.endEyebrow.textContent = `${lvlStr} · Level Completed`;
+        this.ui.endTitle.textContent = "Sector Cleared";
         this.ui.endCopy.textContent =
-          "Clean entry, clean exit. The compound never knew you were there.";
+          "Extraction confirmed. Proceed to the next security sector.";
+        this.ui.endStats.textContent =
+          `Score: ${this.score}  |  Intel: ${this.intelCollected}/${totalIntel}\n` +
+          `Clear Time: ${formatTime(this.elapsedTime)}  |  Peak Alert: ${Math.round(this.peakAlert)}%\n` +
+          `${this.lastBonusBreakdown}`;
+      } else if (this.state === GAME_STATE.VICTORY) {
+        this.ui.endEyebrow.textContent = "All Sectors Cleared";
+        this.ui.endTitle.textContent = "Victory";
+        this.ui.endCopy.textContent =
+          "Clean entry, clean exit. You ghosted the entire facility.";
         this.ui.endStats.textContent =
           `Final Score: ${this.score}  |  Intel: ${this.intelCollected}/${totalIntel}\n` +
           `Clear Time: ${formatTime(this.elapsedTime)}  |  Peak Alert: ${Math.round(this.peakAlert)}%\n` +
@@ -1845,6 +2009,7 @@
         this.state !== GAME_STATE.PLAYING && this.state !== GAME_STATE.PAUSED;
       this.ui.pauseBtn.textContent =
         this.state === GAME_STATE.PAUSED ? "Resume" : "Pause";
+      this.ui.restartBtn.disabled = this.state === GAME_STATE.MAIN_MENU;
     }
 
     setOverlayVisibility(el, visible) {

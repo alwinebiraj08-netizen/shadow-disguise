@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 9 Stylesheet
+   Shadow Disguise — Phase 10 Stylesheet
    Professional dark-noir stealth HUD, tabular telemetry readouts,
    responsive canvas stage, and crisp overlay states.
    ========================================================================== */
@@ -650,7 +650,12 @@ button:active {
 .overlay-actions {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 10px;
+}
+
+.hidden {
+  display: none !important;
 }
 
 /* ==========================================================================

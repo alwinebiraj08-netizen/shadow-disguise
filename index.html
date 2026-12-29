@@ -20,7 +20,7 @@
             <span id="sectorName" class="level-sector">SEC-04</span>
           </div>
         </div>
-        <span class="phase-tag">Phase 20</span>
+        <span class="phase-tag">Final</span>
       </div>
 
       <div class="hud-telemetry" aria-live="polite">
@@ -106,21 +106,83 @@
 
         <!-- Main Menu Overlay -->
         <section id="titleOverlay" class="overlay">
-          <div class="overlay-card">
-            <p id="titleEyebrow" class="eyebrow">Main Menu &middot; Level 01 Training</p>
+          <div class="overlay-card menu-card">
+            <p id="titleEyebrow" class="eyebrow">2D Stealth Infiltration</p>
             <h2 class="overlay-title">Shadow Disguise</h2>
-            <p class="overlay-copy">
-              Slip completely into dark shadow zones to vanish from patrolling guards,
-              collect optional intel nodes, and reach the extraction beacon.
-            </p>
-            <div class="controls-grid">
-              <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</span><span>Move</span>
-              <span><kbd>Shift</kbd></span><span>Sneak (quiet)</span>
-              <span><kbd>Space</kbd> / <kbd>E</kbd></span><span>Toggle disguise cloak</span>
-              <span><kbd>P</kbd> / <kbd>Esc</kbd></span><span>Pause</span>
-              <span><kbd>R</kbd></span><span>Restart</span>
+
+            <!-- Main Menu Home View -->
+            <div id="menuHomeView" class="menu-view">
+              <p class="overlay-copy">
+                Slip into darkness, evade patrolling guards, and extract across 4 security sectors.
+              </p>
+              <div class="menu-buttons">
+                <button id="startBtn" class="btn-primary" type="button">Play Campaign</button>
+                <button id="levelSelectBtn" class="btn-secondary" type="button">Level Select</button>
+                <button id="instructionsBtn" class="btn-secondary" type="button">Instructions</button>
+                <button id="settingsBtn" class="btn-secondary" type="button">Sound Settings</button>
+              </div>
             </div>
-            <button id="startBtn" class="btn-primary" type="button">Start Mission</button>
+
+            <!-- Level Selection View -->
+            <div id="menuLevelsView" class="menu-view hidden">
+              <div id="levelGrid" class="level-grid">
+                <button class="level-card" data-level="1" type="button">
+                  <span class="lc-num">LVL 01</span>
+                  <span class="lc-name">TRAINING-01</span>
+                  <span class="lc-best" id="bestLvl1">Best: 0000</span>
+                </button>
+                <button class="level-card" data-level="2" type="button">
+                  <span class="lc-num">LVL 02</span>
+                  <span class="lc-name">VAULT-09</span>
+                  <span class="lc-best" id="bestLvl2">Best: 0000</span>
+                </button>
+                <button class="level-card" data-level="3" type="button">
+                  <span class="lc-num">LVL 03</span>
+                  <span class="lc-name">NEXUS-12</span>
+                  <span class="lc-best" id="bestLvl3">Best: 0000</span>
+                </button>
+                <button class="level-card" data-level="4" type="button">
+                  <span class="lc-num">LVL 04</span>
+                  <span class="lc-name">OMEGA-CORE</span>
+                  <span class="lc-best" id="bestLvl4">Best: 0000</span>
+                </button>
+              </div>
+              <button id="levelsBackBtn" class="btn-secondary" type="button">Back</button>
+            </div>
+
+            <!-- Instructions View -->
+            <div id="menuInstructionsView" class="menu-view hidden">
+              <div class="controls-grid">
+                <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows</span><span>Move</span>
+                <span><kbd>Shift</kbd></span><span>Sneak (quiet)</span>
+                <span><kbd>Space</kbd> / <kbd>E</kbd></span><span>Toggle disguise cloak</span>
+                <span><kbd>P</kbd> / <kbd>Esc</kbd></span><span>Pause</span>
+                <span><kbd>R</kbd></span><span>Restart</span>
+              </div>
+              <p class="overlay-copy">
+                Hide completely inside dark shadow zones to vanish from guards. Avoid lights and reach the glowing EXFIL pad.
+              </p>
+              <button id="instructionsBackBtn" class="btn-secondary" type="button">Back</button>
+            </div>
+
+            <!-- Sound Settings View -->
+            <div id="menuSettingsView" class="menu-view hidden">
+              <div class="settings-list">
+                <label class="setting-row">
+                  <span>Background Music</span>
+                  <input id="musicToggle" type="checkbox" checked />
+                </label>
+                <label class="setting-row">
+                  <span>Sound Effects</span>
+                  <input id="sfxToggle" type="checkbox" checked />
+                </label>
+                <label class="setting-row">
+                  <span>Master Volume</span>
+                  <input id="volumeSlider" type="range" min="0" max="100" value="70" />
+                </label>
+              </div>
+              <button id="settingsBackBtn" class="btn-secondary" type="button">Back</button>
+            </div>
           </div>
         </section>
 

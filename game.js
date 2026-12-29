@@ -907,6 +907,121 @@
   }
 
   // ------------------------------------------------------------------------
+  // 4b. Web Audio API Synthesizer (Background Music + Stealth SFX)
+  // ------------------------------------------------------------------------
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.masterGain = null;
+      this.musicEnabled = true;
+      this.sfxEnabled = true;
+      this.volume = 0.7;
+      this.musicInterval = null;
+      this.musicStep = 0;
+    }
+
+    unlock() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.volume;
+        this.masterGain.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume();
+      }
+      if (this.musicEnabled && !this.musicInterval) {
+        this.startMusic();
+      }
+    }
+
+    setVolume(val) {
+      this.volume = clamp(val, 0, 1);
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.04);
+      }
+    }
+
+    setMusic(enabled) {
+      this.musicEnabled = enabled;
+      if (!enabled) this.stopMusic();
+      else if (this.ctx) this.startMusic();
+    }
+
+    setSfx(enabled) {
+      this.sfxEnabled = enabled;
+    }
+
+    startMusic() {
+      if (this.musicInterval || !this.ctx || !this.musicEnabled) return;
+      const bassNotes = [55, 55, 65.41, 49, 55, 55, 73.42, 65.41]; // A1 noir pulse
+      this.musicInterval = setInterval(() => {
+        if (!this.ctx || this.ctx.state !== "running" || !this.musicEnabled) return;
+        const now = this.ctx.currentTime;
+        const freq = bassNotes[this.musicStep % bassNotes.length];
+        this.musicStep++;
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.09, now + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.45);
+      }, 480);
+    }
+
+    stopMusic() {
+      if (this.musicInterval) {
+        clearInterval(this.musicInterval);
+        this.musicInterval = null;
+      }
+    }
+
+    playTone(freq, duration, type = "sine", peak = 0.14, endFreq = null) {
+      if (!this.sfxEnabled || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+
+    playClick() { this.playTone(520, 0.06, "sine", 0.08, 680); }
+    playStep() { this.playTone(110, 0.05, "triangle", 0.04, 70); }
+    playHide() { this.playTone(320, 0.16, "sine", 0.09, 180); }
+    playReveal() { this.playTone(220, 0.14, "sine", 0.08, 360); }
+    playIntel() {
+      this.playTone(660, 0.1, "sine", 0.12, 880);
+      setTimeout(() => this.playTone(990, 0.16, "sine", 0.11, 1320), 70);
+    }
+    playAlert() { this.playTone(440, 0.14, "sawtooth", 0.08, 520); }
+    playBump() { this.playTone(95, 0.12, "square", 0.09, 55); }
+    playVictory() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.25, "triangle", 0.12), idx * 90);
+      });
+    }
+    playGameOver() {
+      this.playTone(220, 0.35, "sawtooth", 0.12, 82);
+    }
+  }
+
+  // ------------------------------------------------------------------------
   // 5. Entities & Ambient Particles
   // ------------------------------------------------------------------------
   function createPlayer(spawn) {
@@ -1183,7 +1298,34 @@
         tutorialBanner: document.getElementById("tutorialBanner"),
         tutorialStepTag: document.getElementById("tutorialStepTag"),
         tutorialText: document.getElementById("tutorialText"),
+        menuHomeView: document.getElementById("menuHomeView"),
+        menuLevelsView: document.getElementById("menuLevelsView"),
+        menuInstructionsView: document.getElementById("menuInstructionsView"),
+        menuSettingsView: document.getElementById("menuSettingsView"),
+        levelSelectBtn: document.getElementById("levelSelectBtn"),
+        instructionsBtn: document.getElementById("instructionsBtn"),
+        settingsBtn: document.getElementById("settingsBtn"),
+        levelsBackBtn: document.getElementById("levelsBackBtn"),
+        instructionsBackBtn: document.getElementById("instructionsBackBtn"),
+        settingsBackBtn: document.getElementById("settingsBackBtn"),
+        musicToggle: document.getElementById("musicToggle"),
+        sfxToggle: document.getElementById("sfxToggle"),
+        volumeSlider: document.getElementById("volumeSlider"),
+        bestLvl1: document.getElementById("bestLvl1"),
+        bestLvl2: document.getElementById("bestLvl2"),
+        bestLvl3: document.getElementById("bestLvl3"),
+        bestLvl4: document.getElementById("bestLvl4"),
       };
+
+      this.sound = new SoundEngine();
+      this.saveData = this.loadSaveData();
+      this.sound.setMusic(this.saveData.music);
+      this.sound.setSfx(this.saveData.sfx);
+      this.sound.setVolume(this.saveData.volume / 100);
+      this.ui.musicToggle.checked = this.saveData.music;
+      this.ui.sfxToggle.checked = this.saveData.sfx;
+      this.ui.volumeSlider.value = this.saveData.volume;
+      this.menuTab = "home";
 
       this.input = new InputManager(this.canvas);
       this.currentLevel = 1;
@@ -1235,15 +1377,52 @@
     bindEvents() {
       window.addEventListener("resize", () => this.setupCanvasResolution());
 
-      this.ui.startBtn.addEventListener("click", () => this.startMission());
-      this.ui.resumeBtn.addEventListener("click", () => this.togglePause());
-      this.ui.pauseBtn.addEventListener("click", () => this.togglePause());
-      this.ui.restartBtn.addEventListener("click", () => this.restartMission());
-      this.ui.pauseRestartBtn.addEventListener("click", () => this.restartMission());
-      this.ui.pauseMenuBtn.addEventListener("click", () => this.goToMainMenu());
-      this.ui.retryBtn.addEventListener("click", () => this.restartMission());
-      this.ui.nextLevelBtn.addEventListener("click", () => this.advanceToNextLevel());
-      this.ui.endMenuBtn.addEventListener("click", () => this.goToMainMenu());
+      this.ui.startBtn.addEventListener("click", () => { this.sound.unlock(); this.sound.playClick(); this.startMission(1); });
+      this.ui.resumeBtn.addEventListener("click", () => { this.sound.playClick(); this.togglePause(); });
+      this.ui.pauseBtn.addEventListener("click", () => { this.sound.playClick(); this.togglePause(); });
+      this.ui.restartBtn.addEventListener("click", () => { this.sound.playClick(); this.restartMission(); });
+      this.ui.pauseRestartBtn.addEventListener("click", () => { this.sound.playClick(); this.restartMission(); });
+      this.ui.pauseMenuBtn.addEventListener("click", () => { this.sound.playClick(); this.goToMainMenu(); });
+      this.ui.retryBtn.addEventListener("click", () => { this.sound.playClick(); this.restartMission(); });
+      this.ui.nextLevelBtn.addEventListener("click", () => { this.sound.playClick(); this.advanceToNextLevel(); });
+      this.ui.endMenuBtn.addEventListener("click", () => { this.sound.playClick(); this.goToMainMenu(); });
+
+      this.ui.levelSelectBtn.addEventListener("click", () => { this.sound.unlock(); this.sound.playClick(); this.setMenuTab("levels"); });
+      this.ui.instructionsBtn.addEventListener("click", () => { this.sound.unlock(); this.sound.playClick(); this.setMenuTab("instructions"); });
+      this.ui.settingsBtn.addEventListener("click", () => { this.sound.unlock(); this.sound.playClick(); this.setMenuTab("settings"); });
+      this.ui.levelsBackBtn.addEventListener("click", () => { this.sound.playClick(); this.setMenuTab("home"); });
+      this.ui.instructionsBackBtn.addEventListener("click", () => { this.sound.playClick(); this.setMenuTab("home"); });
+      this.ui.settingsBackBtn.addEventListener("click", () => { this.sound.playClick(); this.setMenuTab("home"); });
+
+      document.querySelectorAll(".level-card").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.sound.unlock();
+          this.sound.playClick();
+          const lvl = Number(btn.getAttribute("data-level")) || 1;
+          this.startMission(lvl);
+        });
+      });
+
+      this.ui.musicToggle.addEventListener("change", () => {
+        this.sound.unlock();
+        this.saveData.music = this.ui.musicToggle.checked;
+        this.sound.setMusic(this.saveData.music);
+        this.persistSaveData();
+      });
+
+      this.ui.sfxToggle.addEventListener("change", () => {
+        this.sound.unlock();
+        this.saveData.sfx = this.ui.sfxToggle.checked;
+        this.sound.setSfx(this.saveData.sfx);
+        this.persistSaveData();
+      });
+
+      this.ui.volumeSlider.addEventListener("input", () => {
+        this.sound.unlock();
+        this.saveData.volume = Number(this.ui.volumeSlider.value);
+        this.sound.setVolume(this.saveData.volume / 100);
+        this.persistSaveData();
+      });
 
       this.input.onDisguiseToggle = () => {
         if (this.state === GAME_STATE.PLAYING) {
@@ -1488,8 +1667,10 @@
           p.lightExposure = targetLight;
         }
 
-        // Emit subtle visual transition pulse when crossing Hidden <-> Visible
+        // Emit subtle visual transition pulse + SFX when crossing Hidden <-> Visible
         if (wasHidden !== p.hidden && this.state === GAME_STATE.PLAYING) {
+          if (p.hidden) this.sound.playHide();
+          else this.sound.playReveal();
           this.ripples.push({
             x: p.x,
             y: p.y,
@@ -1506,8 +1687,40 @@
       }
     }
 
-    startMission() {
-      this.resetWorld(1);
+    loadSaveData() {
+      const defaults = { bestScores: { 1: 0, 2: 0, 3: 0, 4: 0 }, music: true, sfx: true, volume: 70 };
+      try {
+        const raw = localStorage.getItem("shadowDisguise_save_v1");
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        return {
+          bestScores: Object.assign({}, defaults.bestScores, parsed.bestScores || {}),
+          music: parsed.music !== undefined ? parsed.music : true,
+          sfx: parsed.sfx !== undefined ? parsed.sfx : true,
+          volume: typeof parsed.volume === "number" ? parsed.volume : 70,
+        };
+      } catch (_) {
+        return defaults;
+      }
+    }
+
+    persistSaveData() {
+      try {
+        localStorage.setItem("shadowDisguise_save_v1", JSON.stringify(this.saveData));
+      } catch (_) {}
+    }
+
+    setMenuTab(tab) {
+      this.menuTab = tab;
+      this.ui.menuHomeView.classList.toggle("hidden", tab !== "home");
+      this.ui.menuLevelsView.classList.toggle("hidden", tab !== "levels");
+      this.ui.menuInstructionsView.classList.toggle("hidden", tab !== "instructions");
+      this.ui.menuSettingsView.classList.toggle("hidden", tab !== "settings");
+    }
+
+    startMission(levelNum = 1) {
+      this.sound.unlock();
+      this.resetWorld(levelNum);
       this.state = GAME_STATE.PLAYING;
       this.canvas.focus();
       this.syncUI();
@@ -1533,6 +1746,7 @@
 
     goToMainMenu() {
       this.resetWorld(1);
+      this.setMenuTab("home");
       this.state = GAME_STATE.MAIN_MENU;
       this.syncUI();
     }
@@ -1745,6 +1959,7 @@
         if (dist <= p.radius + 14) {
           node.collected = true;
           this.intelCollected += 1;
+          this.sound.playIntel();
           const stealthBonus = p.hidden ? 50 : 0;
           const pts = 250 + stealthBonus;
           this.addScore(
@@ -2126,6 +2341,7 @@
       }
 
       if (this.alertLevel >= DETECTION_CONFIG.CAUGHT_THRESHOLD) {
+        this.sound.playGameOver();
         this.state = GAME_STATE.GAME_OVER;
       }
     }
@@ -2154,6 +2370,12 @@
             ? "Low Alert (+200)"
             : "Detected (+0)";
         this.lastBonusBreakdown = `Time +${timeBonus}  |  ${rating}`;
+        this.sound.playVictory();
+        const bestPrev = this.saveData.bestScores[this.currentLevel] || 0;
+        if (this.score > bestPrev) {
+          this.saveData.bestScores[this.currentLevel] = this.score;
+          this.persistSaveData();
+        }
         this.state =
           this.currentLevel < TOTAL_LEVELS
             ? GAME_STATE.LEVEL_COMPLETE
@@ -2168,6 +2390,13 @@
       const lvlStr = `LVL ${String(this.level.number).padStart(2, "0")}`;
       this.ui.levelBadge.textContent = lvlStr;
       this.ui.sectorName.textContent = this.level.sector;
+
+      if (this.ui.bestLvl1) {
+        this.ui.bestLvl1.textContent = `Best: ${String(this.saveData.bestScores[1] || 0).padStart(4, "0")}`;
+        this.ui.bestLvl2.textContent = `Best: ${String(this.saveData.bestScores[2] || 0).padStart(4, "0")}`;
+        this.ui.bestLvl3.textContent = `Best: ${String(this.saveData.bestScores[3] || 0).padStart(4, "0")}`;
+        this.ui.bestLvl4.textContent = `Best: ${String(this.saveData.bestScores[4] || 0).padStart(4, "0")}`;
+      }
 
       this.ui.scoreValue.textContent = String(this.score).padStart(4, "0");
       this.ui.scoreValue.classList.toggle("score-pop", this.scoreFlash > 0);

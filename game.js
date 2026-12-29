@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 10: Game States & Multi-Level Flow
+   Shadow Disguise — Phase 11: Level 1 Training Room Design
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -216,141 +216,69 @@
 
     return {
       number: 1,
-      sector: "SEC-04",
-      spawn: { x: 84, y: 512 },
-      extraction: { x: 876, y: 92, radius: 26 },
+      sector: "TRAINING-01",
+      spawn: { x: 88, y: 500 },
+      extraction: { x: 868, y: 112, radius: 30 },
       intelNodes: [
-        { id: "I-1", x: 148, y: 128, collected: false, pulse: 0 },
-        { id: "I-2", x: 480, y: 240, collected: false, pulse: 2.1 },
-        { id: "I-3", x: 842, y: 336, collected: false, pulse: 4.2 },
+        { id: "I-1", x: 245, y: 465, collected: false, pulse: 0 },
+        { id: "I-2", x: 480, y: 295, collected: false, pulse: 2.1 },
+        { id: "I-3", x: 720, y: 145, collected: false, pulse: 4.2 },
       ],
       walls: [
-        // Outer perimeter walls
+        // Outer perimeter
         { x: 0, y: 0, w: 960, h: 24 },
         { x: 0, y: 576, w: 960, h: 24 },
         { x: 0, y: 0, w: 24, h: 600 },
         { x: 936, y: 0, w: 24, h: 600 },
 
-        // Interior architectural walls
-        { x: 180, y: 392, w: 148, h: 36 },
-        { x: 180, y: 150, w: 40, h: 142 },
-        { x: 350, y: 150, w: 182, h: 38 },
-        { x: 422, y: 298, w: 118, h: 106 },
-        { x: 642, y: 112, w: 36, h: 168 },
-        { x: 642, y: 386, w: 160, h: 36 },
-        { x: 762, y: 218, w: 86, h: 34 },
+        // Simple training dividers
+        { x: 340, y: 360, w: 40, h: 216 },
+        { x: 580, y: 24, w: 40, h: 210 },
       ],
       obstacles: [
-        // Tactical cargo crates
-        { x: 64, y: 316, w: 46, h: 42, type: "crate" },
-        { x: 114, y: 332, w: 30, h: 28, type: "crate" },
-        { x: 28, y: 28, w: 40, h: 36, type: "crate" },
-        { x: 224, y: 534, w: 44, h: 32, type: "crate" },
-        { x: 718, y: 526, w: 46, h: 42, type: "crate" },
-        { x: 768, y: 540, w: 32, h: 28, type: "crate" },
-
-        // Reinforced concrete pillars
-        { x: 72, y: 180, w: 36, h: 36, type: "pillar" },
-        { x: 266, y: 314, w: 34, h: 34, type: "pillar" },
-        { x: 800, y: 122, w: 32, h: 32, type: "pillar" },
-
-        // Server racks / security consoles
-        { x: 224, y: 162, w: 24, h: 52, type: "console" },
-        { x: 378, y: 190, w: 58, h: 20, type: "console" },
-        { x: 446, y: 432, w: 72, h: 26, type: "console" },
-        { x: 682, y: 298, w: 26, h: 58, type: "console" },
+        // Simple cover crates & pillars
+        { x: 150, y: 320, w: 46, h: 42, type: "crate" },
+        { x: 460, y: 420, w: 40, h: 40, type: "pillar" },
+        { x: 460, y: 160, w: 40, h: 40, type: "pillar" },
+        { x: 730, y: 340, w: 48, h: 44, type: "crate" },
       ],
       shadowZones: [
-        { x: 40, y: 428, w: 122, h: 126 },
-        { x: 38, y: 228, w: 128, h: 78 },
-        { x: 210, y: 438, w: 146, h: 90 },
-        { x: 230, y: 224, w: 132, h: 84 },
-        { x: 424, y: 462, w: 132, h: 96 },
-        { x: 556, y: 42, w: 72, h: 142 },
-        { x: 718, y: 274, w: 118, h: 94 },
-        { x: 696, y: 432, w: 148, h: 86 },
+        // Large, forgiving shadow areas for practicing entering & leaving
+        { x: 44, y: 400, w: 190, h: 150 },
+        { x: 170, y: 120, w: 150, h: 140 },
+        { x: 400, y: 230, w: 160, h: 140 },
+        { x: 640, y: 400, w: 180, h: 140 },
       ],
-      // Static illuminated zones (overhead lamps casting raycasted shadows)
       lamps: [
-        { x: 138, y: 86, radius: 145, tint: "251, 191, 36", intensity: 0.22, flicker: 0.12, phase: 0.0 },
-        { x: 352, y: 92, radius: 138, tint: "186, 230, 253", intensity: 0.19, flicker: 0.05, phase: 1.4 },
-        { x: 382, y: 348, radius: 112, tint: "251, 191, 36", intensity: 0.21, flicker: 0.1, phase: 2.2 },
-        { x: 604, y: 358, radius: 140, tint: "251, 191, 36", intensity: 0.21, flicker: 0.08, phase: 3.5 },
-        { x: 886, y: 462, radius: 108, tint: "245, 158, 11", intensity: 0.21, flicker: 0.14, phase: 4.8 },
+        { x: 280, y: 470, radius: 115, tint: "251, 191, 36", intensity: 0.22, flicker: 0.06, phase: 0.0 },
+        { x: 480, y: 80, radius: 120, tint: "186, 230, 253", intensity: 0.19, flicker: 0.04, phase: 1.4 },
+        { x: 760, y: 220, radius: 130, tint: "251, 191, 36", intensity: 0.21, flicker: 0.06, phase: 2.8 },
       ],
-      // Dynamic sweeping overhead security spotlights (raycasted each frame)
-      spotlights: [
-        {
-          x: 696,
-          y: 72,
-          baseAngle: Math.PI * 0.19,
-          sweepArc: Math.PI * 0.24,
-          sweepSpeed: 0.68,
-          range: 255,
-          fov: Math.PI / 5.2,
-          tint: "253, 230, 138",
-          phase: 0.4,
-          angle: Math.PI * 0.19,
-          polygon: [],
-        },
-      ],
-      // Diagonal moonlight shafts cast from high exterior skylights
+      spotlights: [],
       moonBeams: [
-        { points: [{ x: 110, y: 24 }, { x: 255, y: 24 }, { x: 375, y: 215 }, { x: 205, y: 215 }], alpha: 0.055 },
-        { points: [{ x: 430, y: 24 }, { x: 545, y: 24 }, { x: 660, y: 210 }, { x: 525, y: 210 }], alpha: 0.05 },
-        { points: [{ x: 24, y: 260 }, { x: 24, y: 350 }, { x: 210, y: 495 }, { x: 115, y: 495 }], alpha: 0.038 },
+        { points: [{ x: 110, y: 24 }, { x: 240, y: 24 }, { x: 330, y: 190 }, { x: 180, y: 190 }], alpha: 0.05 },
+        { points: [{ x: 680, y: 24 }, { x: 820, y: 24 }, { x: 910, y: 200 }, { x: 750, y: 200 }], alpha: 0.06 },
       ],
       floorLabels: [
-        { text: "ENTRY", x: 102, y: 556, size: 10 },
-        { text: "SEC-04", x: 332, y: 116, size: 11 },
-        { text: "WEST BAY", x: 106, y: 382, size: 9 },
-        { text: "SERVER CORE", x: 481, y: 286, size: 9 },
-        { text: "STORAGE B", x: 846, y: 558, size: 9 },
+        { text: "1. ENTER SHADOW TO HIDE", x: 139, y: 390, size: 10 },
+        { text: "2. LEAVE SHADOW = VISIBLE", x: 295, y: 345, size: 10 },
+        { text: "3. SLIP PAST GUARD TO EXIT", x: 480, y: 218, size: 10 },
+        { text: "EXIT ->", x: 790, y: 116, size: 11 },
       ],
       guards: [
+        // Single slow, predictable training guard
         {
           id: "G-1",
           waypoints: [
-            { x: 95, y: 92 },
-            { x: 585, y: 92 },
-            { x: 585, y: 242 },
-            { x: 285, y: 242 },
-            { x: 285, y: 92 },
+            { x: 670, y: 320 },
+            { x: 670, y: 160 },
+            { x: 840, y: 160 },
+            { x: 840, y: 320 },
           ],
-          speed: 82,
-          visionRange: 215,
-          visionAngle: Math.PI / 3.1,
-          waitTime: 0.7,
-        },
-        {
-          id: "G-2",
-          waypoints: [
-            { x: 385, y: 512 },
-            { x: 600, y: 512 },
-            { x: 600, y: 240 },
-            { x: 385, y: 240 },
-          ],
-          speed: 88,
-          visionRange: 205,
-          visionAngle: Math.PI / 3.2,
-          waitTime: 0.65,
-        },
-        {
-          id: "G-3",
-          waypoints: [
-            { x: 882, y: 505 },
-            { x: 882, y: 178 },
-            { x: 720, y: 178 },
-            { x: 720, y: 76 },
-            { x: 810, y: 76 },
-            { x: 720, y: 76 },
-            { x: 720, y: 178 },
-            { x: 882, y: 178 },
-          ],
-          speed: 78,
-          visionRange: 200,
-          visionAngle: Math.PI / 3.2,
-          waitTime: 0.75,
+          speed: 64,
+          visionRange: 175,
+          visionAngle: Math.PI / 3.4,
+          waitTime: 1.0,
         },
       ],
     };

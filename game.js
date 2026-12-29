@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 12: Level 1 Interactive Tutorial
+   Shadow Disguise — Phase 13: Level 2 Vault Infiltration Design
    Pure HTML5 Canvas 2D stealth game with Main Menu, Playing, Paused,
    Level Completed, Game Over, and Victory states, plus functional
    Resume, Restart, Next Level, and Main Menu controls.
@@ -132,32 +132,60 @@
           { x: 780, y: 330, w: 34, h: 34, type: "pillar" },
         ],
         shadowZones: [
-          { x: 38, y: 42, w: 112, h: 108 },
-          { x: 42, y: 320, w: 112, h: 110 },
-          { x: 230, y: 290, w: 135, h: 95 },
-          { x: 420, y: 44, w: 140, h: 72 },
-          { x: 420, y: 500, w: 140, h: 64 },
-          { x: 700, y: 44, w: 120, h: 92 },
-          { x: 700, y: 460, w: 120, h: 96 },
+          // Smaller, tighter tactical shadow pockets
+          { x: 42, y: 46, w: 84, h: 78 },
+          { x: 52, y: 332, w: 76, h: 72 },
+          { x: 244, y: 304, w: 84, h: 74 },
+          { x: 446, y: 48, w: 82, h: 66 },
+          { x: 446, y: 502, w: 84, h: 62 },
+          { x: 708, y: 48, w: 78, h: 72 },
+          { x: 708, y: 468, w: 82, h: 74 },
         ],
         lamps: [
-          { x: 280, y: 92, radius: 135, tint: "251, 191, 36", intensity: 0.22, flicker: 0.1, phase: 0.2 },
-          { x: 290, y: 500, radius: 135, tint: "186, 230, 253", intensity: 0.2, flicker: 0.08, phase: 1.5 },
-          { x: 590, y: 230, radius: 140, tint: "251, 191, 36", intensity: 0.21, flicker: 0.12, phase: 2.8 },
-          { x: 865, y: 240, radius: 130, tint: "245, 158, 11", intensity: 0.21, flicker: 0.1, phase: 4.1 },
+          { x: 280, y: 92, radius: 130, tint: "251, 191, 36", intensity: 0.22, flicker: 0.1, phase: 0.2 },
+          { x: 290, y: 500, radius: 130, tint: "186, 230, 253", intensity: 0.2, flicker: 0.08, phase: 1.5 },
+          // Moving rail-mounted overhead security light
+          {
+            x: 590,
+            y: 230,
+            baseX: 590,
+            baseY: 230,
+            moveX: 0,
+            moveY: 110,
+            moveSpeed: 0.85,
+            radius: 135,
+            tint: "251, 191, 36",
+            intensity: 0.23,
+            flicker: 0.08,
+            phase: 2.8,
+          },
+          { x: 865, y: 240, radius: 125, tint: "245, 158, 11", intensity: 0.21, flicker: 0.1, phase: 4.1 },
         ],
         spotlights: [
           {
             x: 685,
             y: 380,
             baseAngle: -Math.PI * 0.2,
-            sweepArc: Math.PI * 0.26,
-            sweepSpeed: 0.8,
+            sweepArc: Math.PI * 0.28,
+            sweepSpeed: 0.85,
             range: 240,
             fov: Math.PI / 5,
             tint: "253, 230, 138",
             phase: 0.8,
             angle: -Math.PI * 0.2,
+            polygon: [],
+          },
+          {
+            x: 345,
+            y: 245,
+            baseAngle: Math.PI * 0.55,
+            sweepArc: Math.PI * 0.3,
+            sweepSpeed: 0.72,
+            range: 210,
+            fov: Math.PI / 5.2,
+            tint: "186, 230, 253",
+            phase: 2.1,
+            angle: Math.PI * 0.55,
             polygon: [],
           },
         ],
@@ -209,6 +237,18 @@
             visionRange: 210,
             visionAngle: Math.PI / 3.1,
             waitTime: 0.65,
+          },
+          {
+            id: "G-4",
+            waypoints: [
+              { x: 112, y: 200 },
+              { x: 112, y: 470 },
+              { x: 112, y: 200 },
+            ],
+            speed: 80,
+            visionRange: 195,
+            visionAngle: Math.PI / 3.2,
+            waitTime: 0.7,
           },
         ],
       };
@@ -1106,6 +1146,16 @@
     }
 
     updateSpotlights() {
+      // Update any moving rail-mounted lamps and recompute their shadow polygons
+      for (let i = 0; i < this.level.lamps.length; i++) {
+        const l = this.level.lamps[i];
+        if (l.moveSpeed) {
+          l.x = l.baseX + Math.sin(this.globalTime * l.moveSpeed + l.phase) * (l.moveX || 0);
+          l.y = l.baseY + Math.sin(this.globalTime * l.moveSpeed + l.phase) * (l.moveY || 0);
+          l.polygon = computeLightPolygon(l.x, l.y, l.radius, this.solids);
+        }
+      }
+
       for (let i = 0; i < this.level.spotlights.length; i++) {
         const s = this.level.spotlights[i];
         s.angle =

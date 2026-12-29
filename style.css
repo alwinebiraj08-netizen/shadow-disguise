@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 4 Stylesheet
+   Shadow Disguise — Phase 5 Stylesheet
    Dark noir aesthetic, responsive canvas frame, and minimal HUD overlays.
    ========================================================================== */
 
@@ -153,9 +153,16 @@ body {
 }
 
 .status-hidden {
-  color: #a5b4fc;
-  background: rgba(99, 102, 241, 0.14);
-  border-color: rgba(99, 102, 241, 0.35);
+  color: #c7d2fe;
+  background: rgba(79, 70, 229, 0.22);
+  border-color: rgba(129, 140, 248, 0.55);
+  box-shadow: 0 0 10px rgba(99, 102, 241, 0.22);
+}
+
+.status-partial {
+  color: #d6bcfa;
+  background: rgba(168, 85, 247, 0.14);
+  border-color: rgba(192, 132, 252, 0.38);
 }
 
 .status-disguised {

@@ -1,8 +1,8 @@
 /* ==========================================================================
-   Shadow Disguise — Phase 4: Dynamic Lighting & Shadow System
-   Pure HTML5 Canvas 2D stealth game with an offscreen composited lightmap,
-   raycasted point-light & sweeping spotlight shadows, high-contrast shadow
-   zones vs illuminated zones, and light-reactive stealth AI.
+   Shadow Disguise — Phase 5: Core Shadow Disguise Mechanic
+   Pure HTML5 Canvas 2D stealth game where the player becomes visually hidden
+   ONLY when completely inside a shadow zone and free of light exposure,
+   with silky delta-time-independent transitions between hidden and visible.
    Runs directly in Google Chrome via file:// or any local static HTTP server.
    ========================================================================== */
 
@@ -36,6 +36,10 @@
     DECEL: 1750,
     COLLISION_SUBSTEPS: 2,
     COLLISION_PASSES: 3,
+    HIDE_TRANSITION_SPEED: 7.5,
+    REVEAL_TRANSITION_SPEED: 12.5,
+    LIGHT_TRANSITION_SPEED: 10.5,
+    HIDDEN_MIN_ALPHA: 0.24,
     DISGUISE_DRAIN_PER_SEC: 26,
     DISGUISE_RECHARGE_PER_SEC: 22,
     DISGUISE_RECHARGE_SHADOW_BONUS: 18,
@@ -145,11 +149,11 @@
       ],
       // Static illuminated zones (overhead lamps casting raycasted shadows)
       lamps: [
-        { x: 138, y: 86, radius: 150, tint: "251, 191, 36", intensity: 0.22, flicker: 0.12, phase: 0.0 },
-        { x: 352, y: 92, radius: 145, tint: "186, 230, 253", intensity: 0.19, flicker: 0.05, phase: 1.4 },
-        { x: 372, y: 326, radius: 138, tint: "251, 191, 36", intensity: 0.2, flicker: 0.1, phase: 2.2 },
-        { x: 604, y: 358, radius: 146, tint: "251, 191, 36", intensity: 0.21, flicker: 0.08, phase: 3.5 },
-        { x: 868, y: 468, radius: 132, tint: "245, 158, 11", intensity: 0.2, flicker: 0.14, phase: 4.8 },
+        { x: 138, y: 86, radius: 145, tint: "251, 191, 36", intensity: 0.22, flicker: 0.12, phase: 0.0 },
+        { x: 352, y: 92, radius: 138, tint: "186, 230, 253", intensity: 0.19, flicker: 0.05, phase: 1.4 },
+        { x: 382, y: 348, radius: 112, tint: "251, 191, 36", intensity: 0.21, flicker: 0.1, phase: 2.2 },
+        { x: 604, y: 358, radius: 140, tint: "251, 191, 36", intensity: 0.21, flicker: 0.08, phase: 3.5 },
+        { x: 886, y: 462, radius: 108, tint: "245, 158, 11", intensity: 0.21, flicker: 0.14, phase: 4.8 },
       ],
       // Dynamic sweeping overhead security spotlights (raycasted each frame)
       spotlights: [
@@ -236,8 +240,53 @@
     return Math.max(min, Math.min(max, value));
   }
 
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function lerpRgb(c1, c2, t, alpha = 1) {
+    const r = Math.round(lerp(c1[0], c2[0], t));
+    const g = Math.round(lerp(c1[1], c2[1], t));
+    const b = Math.round(lerp(c1[2], c2[2], t));
+    return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
   function pointInRect(px, py, r) {
     return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+  }
+
+  // Returns true ONLY when the entire circular body sits inside rect r.
+  function circleCompletelyInsideRect(cx, cy, radius, r) {
+    return (
+      cx - radius >= r.x &&
+      cx + radius <= r.x + r.w &&
+      cy - radius >= r.y &&
+      cy + radius <= r.y + r.h
+    );
+  }
+
+  // Returns true when any portion of the circular body overlaps rect r.
+  function circleOverlapsRect(cx, cy, radius, r) {
+    const closestX = clamp(cx, r.x, r.x + r.w);
+    const closestY = clamp(cy, r.y, r.y + r.h);
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < radius * radius;
+  }
+
+  // Center + 8 perimeter sample points around the player's body radius
+  // for accurate partial light exposure checks against lamps & spotlights.
+  function getBodySamplePoints(entity) {
+    const pts = [{ x: entity.x, y: entity.y }];
+    const sampleR = entity.radius * 0.94;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      pts.push({
+        x: entity.x + Math.cos(a) * sampleR,
+        y: entity.y + Math.sin(a) * sampleR,
+      });
+    }
+    return pts;
   }
 
   // Multi-pass circle-vs-AABB resolution with velocity projection so the
@@ -529,9 +578,13 @@
       radius: PLAYER_CONFIG.RADIUS,
       angle: -Math.PI / 4,
       sneaking: false,
-      inShadow: true,
-      inLight: false,
-      lightLevel: 0,
+      inShadow: true,         // true ONLY when completely inside a shadow zone
+      partialShadow: false,   // true when body overlaps a shadow boundary
+      inLight: false,         // true when ANY part of body is touched by light
+      hidden: true,           // true ONLY when completely in shadow & unlit
+      lightLevel: 0,          // discrete: 0 = hidden, 0.5 = normal, 1 = lit
+      concealment: 1,         // smooth visual transition: 0 = visible, 1 = hidden
+      lightExposure: 0,       // smooth warm rim light blend: 0 = none, 1 = full
       disguised: false,
       disguiseEnergy: 100,
       moving: false,
@@ -778,7 +831,7 @@
       this.player = createPlayer(this.level.spawn);
       this.guards = createGuards(this.level.guards);
       this.updateSpotlights();
-      this.updatePlayerLighting();
+      this.updatePlayerLighting(0, true);
       this.dustMotes = createDustMotes(28);
       this.ripples = [];
       this.alertLevel = 0;
@@ -849,7 +902,7 @@
       this.player = createPlayer(this.level.spawn);
       this.guards = createGuards(this.level.guards);
       this.updateSpotlights();
-      this.updatePlayerLighting();
+      this.updatePlayerLighting(0, true);
       this.ripples = [];
       this.alertLevel = 0;
       this.elapsedTime = 0;
@@ -880,52 +933,154 @@
       }
     }
 
-    updatePlayerLighting() {
-      const p = this.player;
-      p.inShadow = this.level.shadowZones.some((zone) => pointInRect(p.x, p.y, zone));
-
-      // Check direct illumination from static overhead lamps (line-of-sight occluded)
-      let lampHit = false;
+    isPointLit(px, py) {
+      // Static overhead lamps (raycast occluded by walls and obstacles)
       for (let i = 0; i < this.level.lamps.length; i++) {
         const l = this.level.lamps[i];
-        const dist = Math.hypot(p.x - l.x, p.y - l.y);
-        if (dist <= l.radius * 0.84 && hasLineOfSight(l.x, l.y, p.x, p.y, this.solids)) {
-          lampHit = true;
-          break;
+        const dist = Math.hypot(px - l.x, py - l.y);
+        if (dist <= l.radius * 0.86 && hasLineOfSight(l.x, l.y, px, py, this.solids)) {
+          return true;
         }
       }
 
-      // Check dynamic sweeping security spotlights
-      let spotHit = false;
-      if (!lampHit) {
-        for (let i = 0; i < this.level.spotlights.length; i++) {
-          const s = this.level.spotlights[i];
-          const dx = p.x - s.x;
-          const dy = p.y - s.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist <= s.range * 0.94) {
-            const ang = Math.atan2(dy, dx);
-            if (
-              Math.abs(angleDiff(s.angle, ang)) <= s.fov * 0.5 &&
-              hasLineOfSight(s.x, s.y, p.x, p.y, this.solids)
-            ) {
-              spotHit = true;
-              break;
-            }
+      // Dynamic sweeping security spotlights
+      for (let i = 0; i < this.level.spotlights.length; i++) {
+        const s = this.level.spotlights[i];
+        const dx = px - s.x;
+        const dy = py - s.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= s.range * 0.94) {
+          const ang = Math.atan2(dy, dx);
+          if (
+            Math.abs(angleDiff(s.angle, ang)) <= s.fov * 0.5 &&
+            hasLineOfSight(s.x, s.y, px, py, this.solids)
+          ) {
+            return true;
           }
         }
       }
 
-      p.inLight = lampHit || spotHit;
+      return false;
+    }
 
-      // Resolve discrete light exposure tier: 0 = shadow, 0.5 = normal floor, 1 = illuminated
-      if (p.inShadow && !spotHit) {
+    isPointInGuardBeam(px, py) {
+      for (let i = 0; i < this.guards.length; i++) {
+        const g = this.guards[i];
+        const dx = px - g.x;
+        const dy = py - g.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= g.visionRange) {
+          const ang = Math.atan2(dy, dx);
+          if (
+            Math.abs(angleDiff(g.angle, ang)) <= g.visionAngle * 0.5 &&
+            hasLineOfSight(g.x, g.y, px, py, this.solids)
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    updatePlayerLighting(dt, snap = false) {
+      const p = this.player;
+      const wasHidden = p.hidden;
+
+      // Strict full-body containment check: EVERY pixel of player radius
+      // must lie inside a single shadow zone to qualify for shadow hiding.
+      let fullyInside = false;
+      let overlappingAny = false;
+      for (let i = 0; i < this.level.shadowZones.length; i++) {
+        const z = this.level.shadowZones[i];
+        if (circleCompletelyInsideRect(p.x, p.y, p.radius, z)) {
+          fullyInside = true;
+          overlappingAny = true;
+          break;
+        }
+        if (circleOverlapsRect(p.x, p.y, p.radius, z)) {
+          overlappingAny = true;
+        }
+      }
+
+      p.inShadow = fullyInside;
+      p.partialShadow = !fullyInside && overlappingAny;
+
+      // Check partial light exposure across center + 8 body-perimeter points
+      const samples = getBodySamplePoints(p);
+      let exposedToLight = false;
+      let exposedToGuardBeam = false;
+
+      for (let i = 0; i < samples.length; i++) {
+        const pt = samples[i];
+        if (!exposedToLight && this.isPointLit(pt.x, pt.y)) {
+          exposedToLight = true;
+        }
+        if (!exposedToGuardBeam && this.isPointInGuardBeam(pt.x, pt.y)) {
+          exposedToGuardBeam = true;
+        }
+        if (exposedToLight && exposedToGuardBeam) break;
+      }
+
+      p.inLight = exposedToLight || exposedToGuardBeam;
+
+      // Core shadow disguise rule:
+      // Player is visually hidden ONLY when completely inside a shadow zone
+      // AND not even partially exposed to any light source or guard beam.
+      p.hidden = p.inShadow && !p.inLight;
+
+      // Discrete gameplay lighting tier
+      if (p.hidden) {
         p.lightLevel = 0;
-        p.inLight = false;
       } else if (p.inLight) {
         p.lightLevel = 1;
       } else {
         p.lightLevel = 0.5;
+      }
+
+      // Compute smooth target concealment & light exposure values
+      const targetConcealment = p.hidden
+        ? 1
+        : p.disguised && !exposedToLight
+        ? 0.72
+        : 0;
+      const targetLight = p.inLight ? 1 : 0;
+
+      if (snap) {
+        p.concealment = targetConcealment;
+        p.lightExposure = targetLight;
+      } else {
+        const cSpeed =
+          targetConcealment > p.concealment
+            ? PLAYER_CONFIG.HIDE_TRANSITION_SPEED
+            : PLAYER_CONFIG.REVEAL_TRANSITION_SPEED;
+        const cAlpha = 1 - Math.exp(-cSpeed * dt);
+        const lAlpha = 1 - Math.exp(-PLAYER_CONFIG.LIGHT_TRANSITION_SPEED * dt);
+
+        p.concealment = lerp(p.concealment, targetConcealment, cAlpha);
+        p.lightExposure = lerp(p.lightExposure, targetLight, lAlpha);
+
+        if (Math.abs(p.concealment - targetConcealment) < 0.004) {
+          p.concealment = targetConcealment;
+        }
+        if (Math.abs(p.lightExposure - targetLight) < 0.004) {
+          p.lightExposure = targetLight;
+        }
+
+        // Emit subtle visual transition pulse when crossing Hidden <-> Visible
+        if (wasHidden !== p.hidden && this.state === GAME_STATE.PLAYING) {
+          this.ripples.push({
+            x: p.x,
+            y: p.y,
+            age: 0,
+            maxAge: 0.42,
+            maxRadius: p.hidden ? 26 : 30,
+            color: p.hidden
+              ? "129, 140, 248"
+              : p.inLight
+              ? "253, 224, 71"
+              : "148, 163, 184",
+          });
+        }
       }
     }
 
@@ -1109,11 +1264,11 @@
         p.idlePhase += dt * 2.4;
       }
 
-      this.updatePlayerLighting();
+      this.updatePlayerLighting(dt);
 
       if (p.disguised) {
-        const drainRate = p.inShadow
-          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 0.42
+        const drainRate = p.hidden
+          ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 0.4
           : p.inLight
           ? PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC * 1.25
           : PLAYER_CONFIG.DISGUISE_DRAIN_PER_SEC;
@@ -1124,7 +1279,7 @@
       } else {
         const recharge =
           PLAYER_CONFIG.DISGUISE_RECHARGE_PER_SEC +
-          (p.inShadow ? PLAYER_CONFIG.DISGUISE_RECHARGE_SHADOW_BONUS : p.inLight ? -8 : 0);
+          (p.hidden ? PLAYER_CONFIG.DISGUISE_RECHARGE_SHADOW_BONUS : p.inLight ? -8 : 0);
         p.disguiseEnergy = Math.min(100, p.disguiseEnergy + recharge * dt);
       }
 
@@ -1254,17 +1409,20 @@
       } else if (this.alertLevel >= DETECTION_CONFIG.ALERT_THRESHOLD) {
         badge.textContent = "Alert!";
         badge.classList.add("status-alert");
-      } else if (this.player.disguised) {
-        badge.textContent = "Disguised";
-        badge.classList.add("status-disguised");
       } else if (this.player.inLight) {
         badge.textContent = "In Light";
         badge.classList.add("status-lit");
-      } else if (this.player.inShadow) {
-        badge.textContent = "In Shadow";
+      } else if (this.player.disguised) {
+        badge.textContent = "Disguised";
+        badge.classList.add("status-disguised");
+      } else if (this.player.hidden) {
+        badge.textContent = "Hidden";
         badge.classList.add("status-hidden");
+      } else if (this.player.partialShadow) {
+        badge.textContent = "Partial";
+        badge.classList.add("status-partial");
       } else {
-        badge.textContent = "Exposed";
+        badge.textContent = "Visible";
         badge.classList.add("status-exposed");
       }
 
@@ -1518,15 +1676,26 @@
       const p = this.player;
       for (let i = 0; i < this.level.shadowZones.length; i++) {
         const z = this.level.shadowZones[i];
-        const playerInside =
-          pointInRect(p.x, p.y, z) && this.state === GAME_STATE.PLAYING;
+        const fullyInside =
+          circleCompletelyInsideRect(p.x, p.y, p.radius, z) &&
+          this.state === GAME_STATE.PLAYING;
+        const partial =
+          !fullyInside &&
+          circleOverlapsRect(p.x, p.y, p.radius, z) &&
+          this.state === GAME_STATE.PLAYING;
+        const hiddenInZone = fullyInside && !p.inLight;
+        const litInZone = fullyInside && p.inLight;
 
-        // Dashed perimeter border so shadow areas are unmistakable even in dark ambient pass
+        // Dashed perimeter border reflects exact containment state
         ctx.save();
-        ctx.strokeStyle = playerInside
-          ? "rgba(129, 140, 248, 0.52)"
+        ctx.strokeStyle = hiddenInZone
+          ? "rgba(129, 140, 248, 0.72)"
+          : litInZone
+          ? "rgba(253, 224, 71, 0.55)"
+          : partial
+          ? "rgba(192, 132, 252, 0.45)"
           : "rgba(99, 102, 241, 0.22)";
-        ctx.lineWidth = 1;
+        ctx.lineWidth = hiddenInZone ? 1.5 : 1;
         ctx.setLineDash([5, 6]);
         ctx.beginPath();
         ctx.roundRect(z.x + 0.5, z.y + 0.5, z.w - 1, z.h - 1, 8);
@@ -1535,10 +1704,14 @@
 
         // Tactical corner brackets
         const cLen = 12;
-        ctx.strokeStyle = playerInside
+        ctx.strokeStyle = hiddenInZone
           ? COLORS.shadowActiveBorder
+          : litInZone
+          ? "rgba(253, 224, 71, 0.78)"
+          : partial
+          ? "rgba(192, 132, 252, 0.72)"
           : "rgba(129, 140, 248, 0.48)";
-        ctx.lineWidth = playerInside ? 2 : 1.25;
+        ctx.lineWidth = hiddenInZone || litInZone ? 2.1 : 1.25;
         ctx.beginPath();
         ctx.moveTo(z.x, z.y + cLen);
         ctx.lineTo(z.x, z.y);
@@ -1554,13 +1727,23 @@
         ctx.lineTo(z.x, z.y + z.h - cLen);
         ctx.stroke();
 
-        // Subtle shadow watermark label inside each dark pool
+        // Contextual floor watermark clearly explaining current stealth status
         ctx.font = "700 8px 'Cascadia Code', Consolas, monospace";
         ctx.textAlign = "center";
-        ctx.fillStyle = playerInside
-          ? "rgba(165, 180, 252, 0.6)"
-          : "rgba(129, 140, 248, 0.24)";
-        ctx.fillText("SHADOW", z.x + z.w * 0.5, z.y + z.h - 8);
+        let label = "SHADOW";
+        let labelColor = "rgba(129, 140, 248, 0.24)";
+        if (hiddenInZone) {
+          label = "HIDDEN";
+          labelColor = "rgba(165, 180, 252, 0.78)";
+        } else if (litInZone) {
+          label = "EXPOSED";
+          labelColor = "rgba(253, 230, 138, 0.85)";
+        } else if (partial) {
+          label = "PARTIAL";
+          labelColor = "rgba(216, 180, 254, 0.75)";
+        }
+        ctx.fillStyle = labelColor;
+        ctx.fillText(label, z.x + z.w * 0.5, z.y + z.h - 8);
         ctx.restore();
       }
     }
@@ -1637,9 +1820,10 @@
         const rp = this.ripples[i];
         const t = rp.age / rp.maxAge;
         const radius = 8 + rp.maxRadius * t;
-        const alpha = (1 - t) * 0.24;
-        ctx.strokeStyle = `rgba(148, 163, 184, ${alpha})`;
-        ctx.lineWidth = 1.25;
+        const alpha = (1 - t) * (rp.color ? 0.5 : 0.24);
+        const rgb = rp.color || "148, 163, 184";
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+        ctx.lineWidth = rp.color ? 1.8 : 1.25;
         ctx.beginPath();
         ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
         ctx.stroke();
@@ -2022,61 +2206,72 @@
 
     drawPlayer(ctx) {
       const p = this.player;
+      const c = p.concealment;      // 0 = fully visible, 1 = fully hidden in shadow
+      const l = p.lightExposure;    // 0 = unlit, 1 = exposed to light
       const moveFactor = clamp(p.speed / PLAYER_CONFIG.SPEED_NORMAL, 0, 1);
       const sway = p.moving ? Math.sin(p.stridePhase) * (1.2 + moveFactor * 1.4) : 0;
       const stride = p.moving ? Math.sin(p.stridePhase) * (3.5 * moveFactor) : 0;
       const breathe = p.moving ? 0 : Math.sin(p.idlePhase) * 0.35;
 
+      // Subtle crouch/tuck scale when melting smoothly into shadow cover
+      const scale = lerp(1, 0.92, c);
+
       ctx.save();
       ctx.translate(p.x, p.y);
 
-      // Disguise holo-shimmer ring, illuminated warning ring, or soft shadow aura
-      if (p.disguised) {
-        const ringR = p.radius + 7 + Math.sin(p.pulse) * 2;
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.62)";
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([5, 4]);
+      // Smooth concealment ring / light exposure ring / disguise holo shimmer
+      if (c > 0.08) {
+        const ringR = p.radius + 4 + (1 - c) * 3 + Math.sin(p.pulse) * 1.4 * c;
+        ctx.strokeStyle = p.disguised && !p.hidden
+          ? `rgba(56, 189, 248, ${0.65 * c})`
+          : `rgba(129, 140, 248, ${0.62 * c})`;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash(p.hidden ? [4, 4] : [5, 4]);
         ctx.beginPath();
-        ctx.arc(0, 0, ringR, this.globalTime * 1.4, this.globalTime * 1.4 + Math.PI * 2);
+        ctx.arc(0, 0, ringR, this.globalTime * 0.9, this.globalTime * 0.9 + Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
-      } else if (p.inLight) {
-        ctx.strokeStyle = "rgba(253, 224, 71, 0.55)";
-        ctx.lineWidth = 1.5;
+      }
+
+      if (l > 0.06) {
+        ctx.strokeStyle = `rgba(253, 224, 71, ${0.68 * l})`;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(0, 0, p.radius + 5.5, 0, Math.PI * 2);
         ctx.stroke();
-      } else if (p.inShadow) {
-        ctx.strokeStyle = "rgba(129, 140, 248, 0.58)";
-        ctx.lineWidth = 1.5;
+      } else if (p.partialShadow && !p.hidden) {
+        ctx.strokeStyle = "rgba(192, 132, 252, 0.45)";
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([3, 3]);
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 5, 0, Math.PI * 2);
+        ctx.arc(0, 0, p.radius + 4.5, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.setLineDash([]);
       }
 
-      // Ground contact shadow
-      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      // Ground contact shadow fades smoothly as player merges into darkness
+      ctx.fillStyle = `rgba(0, 0, 0, ${lerp(0.56, 0.18, c)})`;
       ctx.beginPath();
-      ctx.ellipse(2, 5, p.radius + 1, p.radius * 0.82, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, 5, (p.radius + 1) * scale, p.radius * 0.82 * scale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Concealment translucency
-      ctx.globalAlpha = p.disguised ? 0.56 : p.inShadow ? 0.82 : 1;
-
+      // Smooth opacity transition: visible (1.0) <-> shadow silhouette (0.24)
+      ctx.globalAlpha = lerp(1, PLAYER_CONFIG.HIDDEN_MIN_ALPHA, c);
+      ctx.scale(scale, scale);
       ctx.rotate(p.angle);
 
-      // Animated stepping boots peeking cleanly beneath the coat while moving
+      // Animated stepping boots peeking beneath the coat while moving
       if (p.moving) {
-        ctx.fillStyle = "#0b111c";
+        ctx.fillStyle = lerpRgb([11, 17, 28], [4, 6, 14], c);
         ctx.beginPath();
         ctx.ellipse(2 + stride, -7, 4.2, 2.6, 0, 0, Math.PI * 2);
         ctx.ellipse(2 - stride, 7, 4.2, 2.6, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Slight trailing trench-coat hem reacting to actual velocity
+      // Trailing trench-coat hem reacting to actual velocity
       const hemBack = 15 + moveFactor * 4.5;
-      ctx.fillStyle = p.disguised ? "#1e293b" : "#0b1220";
+      ctx.fillStyle = lerpRgb([11, 18, 32], [5, 8, 18], c);
       ctx.beginPath();
       ctx.moveTo(-4, -10);
       ctx.quadraticCurveTo(-hemBack - 2, -6 + sway, -hemBack, sway * 0.7);
@@ -2084,9 +2279,14 @@
       ctx.closePath();
       ctx.fill();
 
-      // Layered shoulders / coat mantle (subtle forward lean + idle breathing)
-      ctx.fillStyle = p.disguised ? "#263248" : COLORS.playerCoat;
-      ctx.strokeStyle = p.disguised ? "#67e8f9" : p.inShadow ? "#6366f1" : "#334155";
+      // Layered shoulders / coat mantle smoothly darkening into shadow indigo
+      const coatRgb = p.disguised && !p.inLight ? [38, 50, 72] : [15, 23, 42];
+      ctx.fillStyle = lerpRgb(coatRgb, [6, 10, 22], c);
+      const borderColor =
+        l > 0.3
+          ? lerpRgb([71, 85, 105], [253, 224, 71], l)
+          : lerpRgb([71, 85, 105], [129, 140, 248], c);
+      ctx.strokeStyle = borderColor;
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.roundRect(-9 + moveFactor * 0.8, -13.5 - breathe, 17, 27 + breathe * 2, 8);
@@ -2094,42 +2294,46 @@
       ctx.stroke();
 
       // Compact tactical stealth pack on back
-      ctx.fillStyle = "#1e293b";
+      ctx.fillStyle = lerpRgb([30, 41, 59], [8, 12, 24], c);
       ctx.fillRect(-10, -5.5, 5, 11);
 
-      // Hood / head silhouette with subtle moonlight rim
-      ctx.fillStyle = p.disguised ? "#334155" : "#182235";
+      // Hood / head silhouette
+      ctx.fillStyle = lerpRgb([24, 34, 53], [7, 11, 23], c);
       ctx.beginPath();
       ctx.arc(1.5 + moveFactor * 0.9, 0, 9, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rim edge highlight on hood reacts to ambient illumination
-      ctx.strokeStyle = p.disguised
-        ? "rgba(103, 232, 249, 0.55)"
-        : p.inLight
-        ? "rgba(253, 230, 138, 0.78)"
-        : p.inShadow
-        ? "rgba(129, 140, 248, 0.35)"
-        : "rgba(148, 163, 184, 0.38)";
-      ctx.lineWidth = 1;
+      // Rim highlight smoothly reacts to light exposure & concealment
+      const rimRgb = l > 0.25 ? [253, 230, 138] : [148, 163, 184];
+      const rimColor = lerpRgb(rimRgb, [129, 140, 248], c, lerp(0.45 + l * 0.4, 0.38, c));
+      ctx.strokeStyle = rimColor;
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.arc(1.5 + moveFactor * 0.9, 0, 8.8, -Math.PI * 0.8, Math.PI * 0.8);
       ctx.stroke();
 
-      // Iconic dual tactical visor eyes
-      const eyeColor = p.disguised
-        ? "#bae6fd"
-        : p.inShadow
-        ? "#818cf8"
-        : COLORS.playerVisor;
-      ctx.fillStyle = eyeColor;
-      ctx.shadowColor = eyeColor;
-      ctx.shadowBlur = p.disguised ? 6 : 8;
+      // Dual tactical visor eyes smoothly dim from bright cyan to faint indigo
+      const visRgb = p.disguised && !p.inLight ? [186, 230, 253] : [56, 189, 248];
+      ctx.fillStyle = lerpRgb(visRgb, [129, 140, 248], c);
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.shadowBlur = lerp(9 + l * 3, 2, c);
       ctx.fillRect(6.5 + moveFactor * 0.9, -4.3, 3.2, 2.7);
       ctx.fillRect(6.5 + moveFactor * 0.9, 1.6, 3.2, 2.7);
       ctx.shadowBlur = 0;
 
       ctx.restore();
+
+      // When fully hidden, draw a faint crisp stealth contour so player never loses track of themselves
+      if (c > 0.45) {
+        ctx.save();
+        ctx.globalAlpha = (c - 0.45) * 0.95;
+        ctx.strokeStyle = "rgba(165, 180, 252, 0.52)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius * scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     drawMoonBeams(ctx) {

@@ -20,7 +20,7 @@
             <span id="sectorName" class="level-sector">SEC-04</span>
           </div>
         </div>
-        <span class="phase-tag">Phase 11</span>
+        <span class="phase-tag">Phase 12</span>
       </div>
 
       <div class="hud-telemetry" aria-live="polite">
@@ -94,6 +94,15 @@
     <main class="stage">
       <div class="canvas-frame">
         <canvas id="gameCanvas" width="960" height="600" tabindex="0" aria-label="Shadow Disguise game canvas"></canvas>
+
+        <!-- Interactive Level 1 Tutorial Banner -->
+        <div id="tutorialBanner" class="tutorial-banner hidden" aria-live="polite">
+          <div class="tutorial-header">
+            <span id="tutorialStepTag" class="tutorial-step-tag">STEP 1/4</span>
+            <span class="tutorial-practice-tag">UNLIMITED PRACTICE TIME</span>
+          </div>
+          <p id="tutorialText" class="tutorial-text">Use WASD or Arrow keys to move.</p>
+        </div>
 
         <!-- Main Menu Overlay -->
         <section id="titleOverlay" class="overlay">
